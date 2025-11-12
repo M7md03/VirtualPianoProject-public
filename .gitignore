@@ -1,0 +1,35 @@
+# Python bytecode and cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+# Never commit your virtual environment folder. 
+# Use 'venv' or 'env' or whatever you named it.
+venv/
+env/
+
+# OS-specific files
+# (Good for teams working on Mac, Windows, and Linux)
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE / Editor-specific settings
+# (Prevents committing personal editor settings)
+.idea/
+.vscode/
+
+# Project-specific generated files
+# Your calibration output should be generated, not tracked
+key_map.json
+
+# Test output files
+# Any videos or images you save during testing
+output/
+*.mp4
+*.jpg
+*.png
+
+# Report drafts (if you're not tracking them)
+*.log
