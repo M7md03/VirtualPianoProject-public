@@ -1,0 +1,45 @@
+import numpy as np
+from numpy.lib.stride_tricks import as_strided
+
+def convert_to_grayscale(frame):
+    """
+    Convert a color image frame to grayscale using the luminosity method.
+    
+    Parameters:
+    frame (numpy.ndarray): A 3D numpy array representing the color image (height x width x 3).
+    
+    Returns:
+    numpy.ndarray: A 2D numpy array representing the grayscale image (height x width).
+    """
+    
+    gray_frame = (0.299 * frame[:, :, 2] + 0.587 * frame[:, :, 1] + 0.114 * frame[:, :, 0]).astype(np.uint8)
+    
+    return gray_frame
+
+def noise_reduction(frame, size=5):
+    """
+    Apply noise reduction using median filtering.
+    
+    Parameters:
+    frame (numpy.ndarray): A 2D numpy array representing the grayscale image.
+    size (int): The size of the median filter kernel. Must be an odd integer.
+    
+    Returns:
+    numpy.ndarray: A 2D numpy array representing the denoised grayscale image.
+    """
+    
+    height, width = frame.shape
+    pad = size // 2
+    
+    # Pad the image to handle borders
+    padded_frame = np.pad(frame, pad, mode='edge')
+    
+    # Create sliding windows view (more efficient)
+    shape = (height, width, size, size)
+    strides = padded_frame.strides + padded_frame.strides
+    windows = as_strided(padded_frame, shape=shape, strides=strides)
+    
+    # Apply median across the window dimensions
+    denoised_frame = np.median(windows, axis=(2, 3)).astype(np.uint8)
+    
+    return denoised_frame

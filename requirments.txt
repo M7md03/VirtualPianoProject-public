@@ -1,0 +1,29 @@
+VirtualPianoProject/
+|
+|-- README.md             # How to install & run the project 
+|-- requirements.txt      # Lists libraries (opencv-python, pygame, mediapipe)
+|-- .gitignore            # For using Git, as recommended 
+|
+|-- main.py               # Runs the main real-time application
+|-- calibrate.py          # Script to run the one-time key calibration
+|
+|-- ip_core/              # Your main "from scratch" code package
+|   |-- __init__.py
+|   |-- preprocessing.py  # Grayscale, Noise Reduction 
+|   |-- calibration.py    # Edge Detection, Hough Transform 
+|   |-- detection.py      # Thresholding, Morphology, FindContours 
+|   |-- mapping.py        # FindFingertip, MapPressToKey 
+|
+|-- assets/
+|   |-- sounds/           # Contains your .wav note files [cite: 51]
+|   |-- key_map.json      # Output from calibrate.py (stores key coordinates)
+|
+|-- dnn_comparison.py     # Separate script for MediaPipe test 
+|
+|-- report/
+|   |-- Project_Report_Team4.pdf # Your final report 
+|   |-- proposal.pdf      # (Your Image-Project-Proposal.pdf)
+|
+|-- test_cases/           # Deliverable: working/failed examples 
+    |-- test_video_1.mp4
+    |-- test_image_low_light.jpg
