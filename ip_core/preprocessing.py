@@ -43,3 +43,27 @@ def noise_reduction(frame, size=5):
     denoised_frame = np.median(windows, axis=(2, 3)).astype(np.uint8)
     
     return denoised_frame
+
+def scale_down(frame, scale_factor=2):
+    """
+    Scale down a grayscale image by reducing its resolution.
+    
+    Parameters:
+    frame (numpy.ndarray): A 2D numpy array representing the grayscale image.
+    scale_factor (int or float): Factor by which to reduce the image size. 
+                                 For example, scale_factor=2 reduces dimensions by half.
+                                 Can also be a tuple (scale_y, scale_x) for different scaling in each dimension.
+    
+    Returns:
+    numpy.ndarray: The scaled down grayscale image.
+    """
+    
+    if isinstance(scale_factor, (int, float)):
+        scale_y = scale_x = scale_factor
+    else:
+        scale_y, scale_x = scale_factor
+    
+    # Downsample by taking every nth pixel
+    scaled_frame = frame[::int(scale_y), ::int(scale_x)]
+    
+    return scaled_frame
