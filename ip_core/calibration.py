@@ -232,3 +232,20 @@ def estimate_horizontal_tilt(gray_img):
         return 0.0
 
     return np.degrees(np.mean(angles))
+
+def edge_detection_sobel(gray_image):
+    """
+    Detect edges using Sobel operator.
+    Input: grayscale flattened piano image
+    Output: uint8 edge magnitude image
+    """
+    gx = cv2.Sobel(gray_image, cv2.CV_64F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray_image, cv2.CV_64F, 0, 1, ksize=3)
+
+    magnitude = np.sqrt(gx ** 2 + gy ** 2)
+
+    magnitude = np.clip(
+        magnitude / magnitude.max() * 255, 0, 255
+    ).astype(np.uint8)
+
+    return magnitude
