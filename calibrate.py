@@ -15,6 +15,8 @@ from ip_core.calibration import (
     segment_keys_from_separators,
     regularize_separators,
     refine_separators,
+    detect_black_keys,
+    refine_black_key_positions,
 )
 
 
@@ -129,25 +131,45 @@ def main():
         cv2.rectangle(key_vis, (x, y), (x + w, y + h), (0, 255, 0), 2)
     cv2.imwrite("key_segments.png", key_vis)
 
-    # 12. Show results
+    # 12. Detect black keys
+    print("[INFO] Detecting black keys...")
+    black_keys = detect_black_keys(flat_gray, keys)
+    black_keys = refine_black_key_positions(flat_gray, black_keys)
+    
+    print(f"[OK] Detected {len(black_keys)} black keys")
+
+    # Draw both white and black keys
+    full_vis = flat.copy()
+    for (x, y, w, h) in keys:
+        cv2.rectangle(full_vis, (x, y), (x + w, y + h), (0, 255, 0), 2)  # Green for white keys
+    for (x, y, w, h) in black_keys:
+        cv2.rectangle(full_vis, (x, y), (x + w, y + h), (255, 0, 255), 2)  # Magenta for black keys
+    cv2.imwrite("all_keys.png", full_vis)
+
+    # 13. Show results
     cv2.imshow("Detected Paper & Piano", overlay)
     cv2.imshow("Flat Piano", flat)
     cv2.imshow("Detected Separators", sep_vis)
     cv2.imshow("Key Segmentation", key_vis)
+    cv2.imshow("All Keys (White + Black)", full_vis)
 
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
-    # 13. Save calibration output
+    # 14. Save calibration output
     np.save("key_regions.npy", np.array(keys))
+    np.save("black_key_regions.npy", np.array(black_keys))
     np.savez(
         "piano_calibration.npz",
         piano=order_points(piano_corners),
         paper=order_points(paper_corners),
+        white_keys=np.array(keys),
+        black_keys=np.array(black_keys),
     )
 
     print("[OK] Calibration complete")
-    print(f"[OK] {len(keys)} keys saved to key_regions.npy")
+    print(f"[OK] {len(keys)} white keys saved to key_regions.npy")
+    print(f"[OK] {len(black_keys)} black keys saved to black_key_regions.npy")
 
 
 if __name__ == "__main__":

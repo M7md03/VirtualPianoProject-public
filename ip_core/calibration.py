@@ -1003,6 +1003,153 @@ def segment_keys_from_separators(xs, img_shape, expected_white_keys=7, min_width
 
     return keys
 
+def detect_black_keys(gray_image, white_keys, black_key_pattern=None):
+    """
+    Detect black keys by finding dark rectangular regions in the upper portion.
+    Uses contour detection to find the actual black key positions.
+    
+    Args:
+        gray_image: Grayscale image of the flattened keyboard
+        white_keys: List of (x, y, w, h) tuples for white keys (used for size reference)
+        black_key_pattern: Not used - we detect actual black regions
+    
+    Returns:
+        List of (x, y, w, h) tuples for black keys
+    """
+    if len(white_keys) < 2:
+        return []
+    
+    h, w = gray_image.shape[:2]
+    
+    # Black keys are in the upper ~65% of the keyboard
+    black_key_max_height = int(h * 0.70)
+    roi = gray_image[:black_key_max_height, :]
+    
+    # Use adaptive thresholding for better detection
+    # First try with Otsu's method on the ROI
+    blur = cv2.GaussianBlur(roi, (5, 5), 0)
+    _, binary = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    
+    # Also try a fixed threshold
+    _, binary2 = cv2.threshold(roi, 130, 255, cv2.THRESH_BINARY_INV)
+    
+    # Combine both
+    binary = cv2.bitwise_or(binary, binary2)
+    
+    # Clean up with morphological operations
+    kernel_close = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 15))
+    binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel_close)
+    
+    kernel_open = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+    binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, kernel_open)
+    
+    # Save debug image
+    cv2.imwrite("debug_black_keys_binary.png", binary)
+    
+    # Find contours
+    contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    
+    print(f"  [BLACK] Found {len(contours)} contours in ROI")
+    
+    # Get expected black key dimensions from white keys
+    avg_white_width = np.mean([wk[2] for wk in white_keys])
+    min_bk_width = avg_white_width * 0.25
+    max_bk_width = avg_white_width * 1.0
+    min_bk_height = h * 0.25
+    max_bk_height = h * 0.75
+    
+    print(f"  [BLACK] Expected size: width {min_bk_width:.0f}-{max_bk_width:.0f}, height {min_bk_height:.0f}-{max_bk_height:.0f}")
+    
+    black_keys = []
+    
+    for contour in contours:
+        x, y, bw, bh = cv2.boundingRect(contour)
+        area = cv2.contourArea(contour)
+        aspect = bh / bw if bw > 0 else 0
+        
+        # Filter by size - must look like a black key
+        if bw < min_bk_width or bw > max_bk_width:
+            continue
+        if bh < min_bk_height or bh > max_bk_height:
+            continue
+        
+        # Black keys should be in upper half of ROI (remember ROI is already the upper part)
+        # y is relative to ROI which is top 70% of image
+        roi_h = black_key_max_height
+        if y > roi_h * 0.5:  # Should start in upper half of ROI
+            continue
+        
+        # Check aspect ratio (black keys are taller than wide)
+        if aspect < 1.2:
+            continue
+        
+        # Check minimum area
+        min_area = min_bk_width * min_bk_height * 0.3
+        if area < min_area:
+            continue
+        
+        black_keys.append((x, y, bw, bh))
+        print(f"  [BLACK] ACCEPTED at x={x}, y={y}, size={bw}x{bh}, aspect={aspect:.2f}")
+    
+    # Sort by x position (left to right)
+    black_keys.sort(key=lambda k: k[0])
+    
+    print(f"  [BLACK] Detected {len(black_keys)} black keys")
+    return black_keys
+
+
+def refine_black_key_positions(gray_image, black_keys, search_radius=15):
+    """
+    Refine black key positions by finding the actual dark region boundaries.
+    """
+    if not black_keys:
+        return black_keys
+    
+    h, w = gray_image.shape[:2]
+    refined = []
+    
+    for (bk_x, bk_y, bk_w, bk_h) in black_keys:
+        # Search for the actual left and right edges of the black key
+        search_y_start = int(bk_h * 0.2)
+        search_y_end = int(bk_h * 0.8)
+        
+        # Sample horizontal line through the middle of the black key
+        mid_y = (search_y_start + search_y_end) // 2
+        
+        # Find left edge - scan from estimated position leftward and rightward
+        best_left = bk_x
+        best_right = bk_x + bk_w
+        
+        # Scan for left edge (transition from light to dark)
+        for x in range(max(0, bk_x - search_radius), min(w, bk_x + search_radius)):
+            if x + 1 < w:
+                left_val = np.mean(gray_image[search_y_start:search_y_end, max(0, x-3):x])
+                right_val = np.mean(gray_image[search_y_start:search_y_end, x:min(w, x+3)])
+                # Found transition from light to dark
+                if left_val > 150 and right_val < 100:
+                    best_left = x
+                    break
+        
+        # Scan for right edge (transition from dark to light)
+        for x in range(min(w-1, bk_x + bk_w + search_radius), max(0, bk_x + bk_w - search_radius), -1):
+            if x - 1 >= 0:
+                left_val = np.mean(gray_image[search_y_start:search_y_end, max(0, x-3):x])
+                right_val = np.mean(gray_image[search_y_start:search_y_end, x:min(w, x+3)])
+                # Found transition from dark to light
+                if left_val < 100 and right_val > 150:
+                    best_right = x
+                    break
+        
+        # Use refined boundaries
+        new_w = best_right - best_left
+        if new_w > 10:  # Sanity check
+            refined.append((best_left, bk_y, new_w, bk_h))
+        else:
+            refined.append((bk_x, bk_y, bk_w, bk_h))
+    
+    return refined
+
+
 def regularize_separators(xs, img_width, expected_white_keys=8):
     """
     Ensure we have exactly expected_white_keys + 1 separators (including edges).
