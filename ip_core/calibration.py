@@ -132,92 +132,90 @@ def find_piano_bbox_inside_paper(gray_paper):
 def _find_piano_corners_warped(warped_gray):
     """
     Find the inner piano rectangle (keyboard area only) within the warped paper.
-    Uses edge detection and line finding to locate the rectangular border
-    around the piano keys, excluding decorative elements.
+    Uses dark region detection to find the black keys and determine the keyboard extent.
     """
     h, w = warped_gray.shape[:2]
     
-    # Blur and detect edges
+    # Method 1: Find keyboard by detecting dark regions (black keys)
+    # Black keys are the darkest parts of the keyboard
     blur = cv2.GaussianBlur(warped_gray, (5, 5), 0)
-    edges = cv2.Canny(blur, 50, 150)
     
-    # Dilate edges to connect gaps
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-    edges = cv2.dilate(edges, kernel, iterations=1)
+    # Use a low threshold to find dark regions (black keys and borders)
+    dark_thresh = np.percentile(blur, 25)
+    dark_mask = blur < dark_thresh
     
-    # Find all contours
-    contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    # Find vertical strips of darkness (black keys are vertical)
+    # Apply morphological operations to connect black keys
+    kernel_v = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 15))
+    dark_mask_uint8 = (dark_mask * 255).astype(np.uint8)
+    dark_connected = cv2.morphologyEx(dark_mask_uint8, cv2.MORPH_CLOSE, kernel_v)
     
-    if not contours:
-        # Fallback to full image
-        return order_points(np.array([[0, 0], [w-1, 0], [w-1, h-1], [0, h-1]], dtype=np.float32))
+    # Find bounding box of dark regions
+    ys, xs = np.where(dark_connected > 0)
     
-    # Find rectangular contours that could be the piano border
-    best_rect = None
-    best_score = 0
-    
-    for cnt in contours:
-        area = cv2.contourArea(cnt)
-        # Piano should be a significant portion of the image
-        if area < 0.15 * w * h:
-            continue
-            
-        # Approximate to polygon
-        peri = cv2.arcLength(cnt, True)
-        approx = cv2.approxPolyDP(cnt, 0.02 * peri, True)
+    if len(xs) > 100:  # Enough dark pixels found
+        # Get the extent of dark regions
+        x_min, x_max = xs.min(), xs.max()
+        y_min, y_max = ys.min(), ys.max()
         
-        # Look for quadrilaterals
-        if len(approx) >= 4:
-            # Get bounding rect
-            rect = cv2.minAreaRect(cnt)
-            box = cv2.boxPoints(rect)
+        # The keyboard should span most of the width where black keys exist
+        # Add some padding and ensure we capture the full keyboard width
+        
+        # Find the vertical extent more precisely by looking for consistent dark columns
+        col_sums = np.sum(dark_connected, axis=0)
+        threshold = np.percentile(col_sums[col_sums > 0], 30) if np.any(col_sums > 0) else 0
+        
+        dark_cols = np.where(col_sums > threshold)[0]
+        if len(dark_cols) > 10:
+            # Find leftmost and rightmost significant dark columns
+            left_x = dark_cols[0]
+            right_x = dark_cols[-1]
             
-            # Score based on area and rectangularity
-            rect_area = rect[1][0] * rect[1][1]
-            if rect_area > 0:
-                rectangularity = area / rect_area
-                score = area * rectangularity
+            # The keyboard likely extends a bit beyond the black keys
+            # Find the actual right edge by looking for the keyboard border
+            key_width_estimate = (right_x - left_x) / 5  # Rough estimate of one key width
+            
+            # For left side, add a small margin
+            left_x = max(0, int(left_x - key_width_estimate * 0.5))
+            
+            # For right side, find the actual vertical border using edge detection
+            # Look for a strong vertical edge to the right of the last black key
+            edges = cv2.Canny(blur, 50, 150)
+            
+            search_start = right_x
+            search_end = min(w - 1, right_x + int(key_width_estimate * 1.5))
+            
+            # Sum up vertical edge strength in each column
+            # The keyboard border should show as a strong vertical edge
+            best_right = search_end  # Default to search end
+            max_edge_strength = 0
+            
+            for scan_x in range(search_start, search_end):
+                # Count edge pixels in this column (in the vertical key region)
+                col_edges = edges[y_min:y_max, scan_x]
+                edge_strength = np.sum(col_edges)
                 
-                if score > best_score:
-                    best_score = score
-                    best_rect = box
-    
-    if best_rect is not None:
-        return order_points(best_rect.astype(np.float32))
-    
-    # Method 2: Use Hough lines to find the piano border
-    lines = cv2.HoughLinesP(edges, 1, np.pi/180, threshold=100, 
-                            minLineLength=int(0.2 * min(h, w)), maxLineGap=20)
-    
-    if lines is not None:
-        # Separate horizontal and vertical lines
-        h_lines = []  # (y, x1, x2)
-        v_lines = []  # (x, y1, y2)
-        
-        for line in lines:
-            x1, y1, x2, y2 = line[0]
-            angle = abs(np.arctan2(y2 - y1, x2 - x1) * 180 / np.pi)
+                # The keyboard border is a strong vertical line - find it
+                if edge_strength > max_edge_strength:
+                    max_edge_strength = edge_strength
+                    best_right = scan_x
             
-            if angle < 20 or angle > 160:  # Horizontal
-                h_lines.append((min(y1, y2), min(x1, x2), max(x1, x2)))
-            elif 70 < angle < 110:  # Vertical
-                v_lines.append((min(x1, x2), min(y1, y2), max(y1, y2)))
+            # Use the detected border, but don't go past it
+            right_x = best_right
+        else:
+            left_x, right_x = x_min, x_max
         
-        # Find top and bottom horizontal lines
-        if h_lines:
-            h_lines.sort(key=lambda l: l[0])
-            top_y = h_lines[0][0] if h_lines else 0
-            bottom_y = h_lines[-1][0] if h_lines else h - 1
-        else:
-            top_y, bottom_y = 0, h - 1
+        # For vertical extent, find where dark regions consistently appear
+        row_sums = np.sum(dark_connected, axis=1)
+        dark_rows = np.where(row_sums > np.max(row_sums) * 0.1)[0]
+        if len(dark_rows) > 5:
+            top_y = dark_rows[0]
+            bottom_y = dark_rows[-1]
             
-        # Find left and right vertical lines
-        if v_lines:
-            v_lines.sort(key=lambda l: l[0])
-            left_x = v_lines[0][0] if v_lines else 0
-            right_x = v_lines[-1][0] if v_lines else w - 1
+            # Add small margin for the white key bases
+            bottom_y = min(h - 1, bottom_y + 10)
         else:
-            left_x, right_x = 0, w - 1
+            top_y, bottom_y = y_min, y_max
         
         # Ensure valid rectangle
         if right_x > left_x + 50 and bottom_y > top_y + 30:
@@ -228,28 +226,86 @@ def _find_piano_corners_warped(warped_gray):
                 [left_x, bottom_y]
             ], dtype=np.float32))
     
-    # Method 3: Find the main rectangular region using adaptive threshold
-    thresh = cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-                                   cv2.THRESH_BINARY_INV, 31, 7)
+    # Method 2: Edge detection fallback
+    edges = cv2.Canny(blur, 50, 150)
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+    edges = cv2.dilate(edges, kernel, iterations=1)
     
-    close_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
-    closed = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, close_kernel, iterations=2)
-    
-    contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    # Find all contours
+    contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     
     if contours:
-        # Find the largest contour that looks like a rectangle
-        for cnt in sorted(contours, key=cv2.contourArea, reverse=True):
+        # Find rectangular contours that could be the piano border
+        best_rect = None
+        best_score = 0
+        
+        for cnt in contours:
             area = cv2.contourArea(cnt)
-            if area < 0.1 * w * h:
+            if area < 0.15 * w * h:
                 continue
             
             rect = cv2.minAreaRect(cnt)
             box = cv2.boxPoints(rect)
-            return order_points(box.astype(np.float32))
+            rect_area = rect[1][0] * rect[1][1]
+            if rect_area > 0:
+                rectangularity = area / rect_area
+                score = area * rectangularity
+                if score > best_score:
+                    best_score = score
+                    best_rect = box
+        
+        if best_rect is not None:
+            return order_points(best_rect.astype(np.float32))
     
-    # Final fallback
-    return order_points(np.array([[0, 0], [w-1, 0], [w-1, h-1], [0, h-1]], dtype=np.float32))
+    # Method 3: Use Hough lines to find the piano border
+    lines = cv2.HoughLinesP(edges, 1, np.pi/180, threshold=100, 
+                            minLineLength=int(0.2 * min(h, w)), maxLineGap=20)
+    
+    if lines is not None:
+        h_lines = []
+        v_lines = []
+        
+        for line in lines:
+            x1, y1, x2, y2 = line[0]
+            angle = abs(np.arctan2(y2 - y1, x2 - x1) * 180 / np.pi)
+            
+            if angle < 20 or angle > 160:
+                h_lines.append((min(y1, y2), min(x1, x2), max(x1, x2)))
+            elif 70 < angle < 110:
+                v_lines.append((min(x1, x2), min(y1, y2), max(y1, y2)))
+        
+        if h_lines:
+            h_lines.sort(key=lambda l: l[0])
+            top_y = h_lines[0][0]
+            bottom_y = h_lines[-1][0]
+        else:
+            top_y, bottom_y = 0, h - 1
+            
+        if v_lines:
+            v_lines.sort(key=lambda l: l[0])
+            left_x = v_lines[0][0]
+            right_x = v_lines[-1][0]
+        else:
+            left_x, right_x = 0, w - 1
+        
+        if right_x > left_x + 50 and bottom_y > top_y + 30:
+            return order_points(np.array([
+                [left_x, top_y],
+                [right_x, top_y],
+                [right_x, bottom_y],
+                [left_x, bottom_y]
+            ], dtype=np.float32))
+    
+    # Final fallback: use dark region bounding box or full image
+    x, y, bw, bh = find_piano_bbox_inside_paper(warped_gray)
+    return order_points(np.array([
+        [x, y],
+        [x + bw, y],
+        [x + bw, y + bh],
+        [x, y + bh]
+    ], dtype=np.float32))
+
+
 
 
 def find_piano_corners(gray_piano):
@@ -1183,11 +1239,28 @@ def regularize_separators(xs, img_width, expected_white_keys=8):
                     compact.append(x)
             xs = compact
 
-    # Ensure we have left edge (0) and right edge (img_width - 1)
-    if xs[0] > img_width * 0.05:
+    # Calculate expected key width from detected separators
+    if len(xs) >= 2:
+        estimated_key_width = (xs[-1] - xs[0]) / max(1, len(xs) - 1)
+    else:
+        estimated_key_width = img_width // expected_white_keys
+
+    # Add edge separators if needed, but use actual edge positions
+    # Left edge: should be at 0 or within a small margin
+    if xs[0] > estimated_key_width * 0.5:
+        # Look for an edge near the start - use 0 as default
         xs.insert(0, 0)
-    if xs[-1] < img_width * 0.95:
+    elif xs[0] > 10:
+        # Small margin - snap to 0
+        xs[0] = 0
+    
+    # Right edge: should be at img_width - 1 or within a small margin
+    if img_width - 1 - xs[-1] > estimated_key_width * 0.5:
+        # Look for an edge near the end - use img_width - 1 as default
         xs.append(img_width - 1)
+    elif img_width - 1 - xs[-1] > 10:
+        # Small margin - snap to end
+        xs[-1] = img_width - 1
 
     target = expected_white_keys + 1  # 9 separators for 8 keys
     
