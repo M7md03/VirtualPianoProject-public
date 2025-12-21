@@ -1,4 +1,5 @@
 import numpy as np
+import cv2
 from numpy.lib.stride_tricks import as_strided
 
 def convert_to_grayscale(frame):
@@ -69,24 +70,17 @@ def scale_down(frame, scale_factor=2):
     return scaled_frame
 
 def background_subtraction(current_frame, background_frame, threshold=10):
-    """
-    Perform background subtraction to detect moving objects (hand).
+    # ... docstring ...
+
+    # 1. Blur inputs slightly to remove "Ghost Lines" from misalignment
+    # This ignores differences smaller than 5 pixels
+    current_blur = cv2.GaussianBlur(current_frame, (5, 5), 0)
+    bg_blur = cv2.GaussianBlur(background_frame, (5, 5), 0)
+
+    # 2. Calculate absolute difference (Use the blurred versions!)
+    diff = np.abs(current_blur.astype(np.int16) - bg_blur.astype(np.int16)).astype(np.uint8)
     
-    Parameters:
-    current_frame (numpy.ndarray): The current grayscale frame.
-    background_frame (numpy.ndarray): The reference background grayscale frame.
-    threshold (int): minimal difference to be considered.
-    
-    Returns:
-    numpy.ndarray: The difference image.
-    """
-    
-    # Calculate absolute difference
-    # Use int16 to avoid overflow/underflow during subtraction before absolute value
-    diff = np.abs(current_frame.astype(np.int16) - background_frame.astype(np.int16)).astype(np.uint8)
-    
-    # Apply thresholding to remove shadows/noise
-    # Logic: If diff < threshold, set to 0
+    # 3. Apply thresholding
     diff[diff < threshold] = 0
     
     return diff
