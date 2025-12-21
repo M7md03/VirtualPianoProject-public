@@ -49,7 +49,7 @@ def draw_hough_lines(image, lines, color):
 # -------------------------------------------------
 def main():
     # 1. Load image
-    img = cv2.imread("piano_test.png")
+    img = cv2.imread("piano_test4.png")
     if img is None:
         raise RuntimeError("piano_test.png not found")
 
@@ -156,11 +156,15 @@ def main():
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
-    # 14. Save calibration output
-    np.save("key_regions.npy", np.array(keys))
-    np.save("black_key_regions.npy", np.array(black_keys))
+    # 14. Save calibration output to 'keys' folder
+    import os
+    keys_folder = "keys"
+    os.makedirs(keys_folder, exist_ok=True)
+    
+    np.save(os.path.join(keys_folder, "key_regions.npy"), np.array(keys))
+    np.save(os.path.join(keys_folder, "black_key_regions.npy"), np.array(black_keys))
     np.savez(
-        "piano_calibration.npz",
+        os.path.join(keys_folder, "piano_calibration.npz"),
         piano=order_points(piano_corners),
         paper=order_points(paper_corners),
         white_keys=np.array(keys),
@@ -168,8 +172,8 @@ def main():
     )
 
     print("[OK] Calibration complete")
-    print(f"[OK] {len(keys)} white keys saved to key_regions.npy")
-    print(f"[OK] {len(black_keys)} black keys saved to black_key_regions.npy")
+    print(f"[OK] {len(keys)} white keys saved to {os.path.join(keys_folder, 'key_regions.npy')}")
+    print(f"[OK] {len(black_keys)} black keys saved to {os.path.join(keys_folder, 'black_key_regions.npy')}")
 
 
 if __name__ == "__main__":
