@@ -87,90 +87,130 @@ def morphological_ops(binary_image):
     
     return dilated
 
+# def find_contours_ccl(binary_image):
+#     """
+#     Finds the largest object (the hand) using a Two-Pass Connected Component Labeling.
+#     Returns the (x, y) coordinate of the LOWEST pixel (the fingertip).
+#     """
+#     h, w = binary_image.shape
+#     labels = np.zeros((h, w), dtype=np.int32)
+    
+#     # Union-Find data structure to manage label equivalences
+#     parent = {}
+#     def find_root(i):
+#         while i in parent and parent[i] != i:
+#             parent[i] = parent[parent[i]] # Path compression
+#             i = parent[i]
+#         return i
+
+#     def union(i, j):
+#         root_i = find_root(i)
+#         root_j = find_root(j)
+#         if root_i != root_j:
+#             parent[root_i] = root_j
+
+#     current_label = 1
+    
+#     # Get all white pixel coordinates
+#     # (Using np.argwhere is faster than looping strictly in Python)
+#     points = np.argwhere(binary_image > 0)
+    
+#     # --- PASS 1: Assign Temporary Labels ---
+#     for r, c in points:
+#         # Check top and left neighbors
+#         # labels is padded effectively by 0s initialization
+#         lbl_top = labels[r-1, c] if r > 0 else 0
+#         lbl_left = labels[r, c-1] if c > 0 else 0
+        
+#         if lbl_top == 0 and lbl_left == 0:
+#             # New object
+#             labels[r, c] = current_label
+#             parent[current_label] = current_label
+#             current_label += 1
+#         elif lbl_top != 0 and lbl_left == 0:
+#             labels[r, c] = lbl_top
+#         elif lbl_top == 0 and lbl_left != 0:
+#             labels[r, c] = lbl_left
+#         elif lbl_top != 0 and lbl_left != 0:
+#             # Conflict! Both neighbors have labels.
+#             labels[r, c] = min(lbl_top, lbl_left)
+#             union(lbl_top, lbl_left)
+
+#     # --- PASS 2: Resolve Labels & Find Largest Blob ---
+#     # We want to find which final label has the most pixels
+#     label_counts = {}
+    
+#     # Map from old label to final root label
+#     final_map = {}
+#     for i in range(1, current_label):
+#         final_map[i] = find_root(i)
+        
+#     # We need to scan the labels array (or just the points) to count size
+#     # Optimizing: Iterate only over the white points again
+#     for r, c in points:
+#         old_lbl = labels[r, c]
+#         root = final_map[old_lbl]
+#         labels[r, c] = root # Update pixel to final label (optional but good for debugging)
+        
+#         if root not in label_counts:
+#             label_counts[root] = []
+#         label_counts[root].append((r, c))
+        
+#     # Find the label with the most pixels
+#     if not label_counts:
+#         return None
+        
+#     largest_label = max(label_counts, key=lambda k: len(label_counts[k]))
+#     blob_pixels = np.array(label_counts[largest_label])
+    
+#     # --- RESULT: Find Fingertip ---
+#     # We assume the "fingertip" is the lowest point (Maximum Row Index)
+#     # blob_pixels is a list of [row, col]
+    
+#     # Find the index of the row with the maximum value
+#     max_row_idx = np.argmax(blob_pixels[:, 0])
+    
+#     fingertip_r, fingertip_c = blob_pixels[max_row_idx]
+    
+#     # Return as (x, y) -> (col, row)
+#     return (fingertip_c, fingertip_r)
 def find_contours_ccl(binary_image):
     """
-    Finds the largest object (the hand) using a Two-Pass Connected Component Labeling.
-    Returns the (x, y) coordinate of the LOWEST pixel (the fingertip).
+    Finds the largest object (the hand) and returns the fingertip coordinates.
+    Includes a "Border Cleaner" to remove warping artifacts.
     """
     h, w = binary_image.shape
-    labels = np.zeros((h, w), dtype=np.int32)
     
-    # Union-Find data structure to manage label equivalences
-    parent = {}
-    def find_root(i):
-        while i in parent and parent[i] != i:
-            parent[i] = parent[parent[i]] # Path compression
-            i = parent[i]
-        return i
-
-    def union(i, j):
-        root_i = find_root(i)
-        root_j = find_root(j)
-        if root_i != root_j:
-            parent[root_i] = root_j
-
-    current_label = 1
+    # --- FIX: Clean the Borders ---
+    # Set the outer 10 pixels to Black (0) to remove edge noise
+    margin = 30
+    binary_image[0:margin, :] = 0  # Top border
+    binary_image[h-margin:h, :] = 0 # Bottom border
+    binary_image[:, 0:margin] = 0  # Left border
+    binary_image[:, w-margin:w] = 0 # Right border
     
-    # Get all white pixel coordinates
-    # (Using np.argwhere is faster than looping strictly in Python)
-    points = np.argwhere(binary_image > 0)
+    # -------------------------------
+    # The rest of your code stays the same...
+    # -------------------------------
     
-    # --- PASS 1: Assign Temporary Labels ---
-    for r, c in points:
-        # Check top and left neighbors
-        # labels is padded effectively by 0s initialization
-        lbl_top = labels[r-1, c] if r > 0 else 0
-        lbl_left = labels[r, c-1] if c > 0 else 0
-        
-        if lbl_top == 0 and lbl_left == 0:
-            # New object
-            labels[r, c] = current_label
-            parent[current_label] = current_label
-            current_label += 1
-        elif lbl_top != 0 and lbl_left == 0:
-            labels[r, c] = lbl_top
-        elif lbl_top == 0 and lbl_left != 0:
-            labels[r, c] = lbl_left
-        elif lbl_top != 0 and lbl_left != 0:
-            # Conflict! Both neighbors have labels.
-            labels[r, c] = min(lbl_top, lbl_left)
-            union(lbl_top, lbl_left)
-
-    # --- PASS 2: Resolve Labels & Find Largest Blob ---
-    # We want to find which final label has the most pixels
-    label_counts = {}
+    # 1. Find contours
+    contours, _ = cv2.findContours(binary_image, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     
-    # Map from old label to final root label
-    final_map = {}
-    for i in range(1, current_label):
-        final_map[i] = find_root(i)
-        
-    # We need to scan the labels array (or just the points) to count size
-    # Optimizing: Iterate only over the white points again
-    for r, c in points:
-        old_lbl = labels[r, c]
-        root = final_map[old_lbl]
-        labels[r, c] = root # Update pixel to final label (optional but good for debugging)
-        
-        if root not in label_counts:
-            label_counts[root] = []
-        label_counts[root].append((r, c))
-        
-    # Find the label with the most pixels
-    if not label_counts:
+    if not contours:
         return None
         
-    largest_label = max(label_counts, key=lambda k: len(label_counts[k]))
-    blob_pixels = np.array(label_counts[largest_label])
+    # 2. Find largest contour
+    largest_contour = max(contours, key=cv2.contourArea)
     
-    # --- RESULT: Find Fingertip ---
-    # We assume the "fingertip" is the lowest point (Maximum Row Index)
-    # blob_pixels is a list of [row, col]
+    # 3. Filter by size (Optional sanity check)
+    # If the blob is too small (just a speck of dust), ignore it
+    if cv2.contourArea(largest_contour) < 100:
+        return None
+
+    # 4. Find Fingertip (Lowest Y point)
+    points = largest_contour.reshape(-1, 2)
+    lowest_point_index = np.argmax(points[:, 1])
     
-    # Find the index of the row with the maximum value
-    max_row_idx = np.argmax(blob_pixels[:, 0])
+    fingertip_x, fingertip_y = points[lowest_point_index]
     
-    fingertip_r, fingertip_c = blob_pixels[max_row_idx]
-    
-    # Return as (x, y) -> (col, row)
-    return (fingertip_c, fingertip_r)
+    return (fingertip_x, fingertip_y)
