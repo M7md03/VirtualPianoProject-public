@@ -60,6 +60,8 @@ import matplotlib.pyplot as plt
 from ip_core.preprocessing import convert_to_grayscale, noise_reduction, background_subtraction
 from ip_core.detection import threshold_otsu, morphological_ops, find_contours_ccl
 from ip_core.calibration import flatten_piano, order_points
+from ip_core.mapping import (load_key_regions, map_to_key, get_note_name, 
+                              visualize_key_regions, play_note_smart, init_audio)
 
 def main():
     # -------------------------------------------------------------
@@ -82,7 +84,7 @@ def main():
     # -------------------------------------------------------------
     # Load raw images (Color is fine initially)
     # NOTE: Ensure these paths are correct for your system
-    img_pressed = cv2.imread(r'.\Sample-Images\Pressed\Do#-pressed.png')
+    img_pressed = cv2.imread(r'.\Sample-Images\Pressed\Do-pressed.png')
     img_empty = cv2.imread(r'.\Sample-Images\Outbound-in-1.png')
 
     if img_pressed is None or img_empty is None:
@@ -130,11 +132,38 @@ def main():
     fingers = find_contours_ccl(clean_binary_image)
     
     # -------------------------------------------------------------
-    # 6. VISUALIZATION
+    # 6. MAPPING (Member 4)
+    # -------------------------------------------------------------
+    # Load key regions from calibration
+    white_keys, black_keys = load_key_regions()
+    
+    # Initialize audio system
+    init_audio()
+    
+    key_index = None
+    key_type = None
+    note_name = None
+    
+    if fingers and white_keys is not None:
+        # Map fingertip to piano key
+        key_index, key_type = map_to_key(fingers, white_keys, black_keys)
+        
+        if key_index is not None:
+            note_name = get_note_name(key_index, key_type)
+            print(f"[MAPPING] Key detected: {key_type.upper()} key #{key_index} -> Note: {note_name}")
+            
+            # Play the note sound (tries file-based first, then synthesized)
+            play_note_smart(note_name, duration=0.8, volume=0.3)
+        else:
+            print("[MAPPING] Fingertip detected but not on any key")
+    
+    # -------------------------------------------------------------
+    # 7. VISUALIZATION
     # -------------------------------------------------------------
     
-    # Create a visual result on the FLAT image
-    result_view = flat_pressed.copy()
+    # Create a visual result on the FLAT image with key regions
+    result_view = visualize_key_regions(flat_pressed, white_keys, black_keys, 
+                                       key_index, key_type)
     
     if fingers:
         fx, fy = fingers
@@ -142,8 +171,11 @@ def main():
         
         # Draw circle on the tip
         cv2.circle(result_view, (fx, fy), 8, (0, 0, 255), -1) 
-        cv2.putText(result_view, "Finger", (fx + 10, fy), 
-                   cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2)
+        
+        # Display note name if detected
+        label = f"{note_name}" if note_name else "Finger"
+        cv2.putText(result_view, label, (fx + 10, fy - 10), 
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
     else:
         print("[RESULT] No fingertip detected.")
 
@@ -152,7 +184,7 @@ def main():
     cv2.imshow('2. Flat Pressed (Input)', gray_pressed)
     cv2.imshow('3. Difference', diff_image)
     cv2.imshow('4. Clean Binary', clean_binary_image)
-    cv2.imshow('5. Final Result', result_view)
+    cv2.imshow('5. Final Result with Key Mapping', result_view)
 
     cv2.waitKey(0)
     cv2.destroyAllWindows()

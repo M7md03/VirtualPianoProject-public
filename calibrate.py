@@ -49,9 +49,9 @@ def draw_hough_lines(image, lines, color):
 # -------------------------------------------------
 def main():
     # 1. Load image
-    img = cv2.imread("piano_test4.png")
+    img = cv2.imread(".\\Sample-Images\\Outbound-in-1.png")
     if img is None:
-        raise RuntimeError("piano_test.png not found")
+        raise RuntimeError("Not found")
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
