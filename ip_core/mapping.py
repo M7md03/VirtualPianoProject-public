@@ -99,39 +99,46 @@ def get_note_name(key_index, key_type, start_note='C'):
     """
     Convert key index to musical note name.
     
+    For a 13-key layout: 8 white keys (Do-Re-Mi-Fa-Sol-La-Si-Do) + 5 black keys
+    Keys are indexed in reverse order (right to left from player's view)
+    
     Args:
         key_index: Index of the key
         key_type: 'white' or 'black'
         start_note: The starting note (default 'C')
         
     Returns:
-        str: Note name like 'Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si', etc.
+        str: Note name like 'Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si', 'Do', etc.
     """
-    # Standard piano white key sequence starting from C
-    white_notes = ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si']
+    # 8 white keys reversed: Do'(upper), Si, La, Sol, Fa, Mi, Re, Do(lower)
+    white_notes = ['Do', 'Si', 'La', 'Sol', 'Fa', 'Mi', 'Re', 'Do']
     
-    # Black keys follow a pattern: C#, D#, (skip E#), F#, G#, A#, (skip B#)
-    # Pattern for one octave white keys: C D E F G A B
-    # Black keys appear after:         C D   F G A
-    black_note_positions = [0, 1, 3, 4, 5]  # Positions where black keys exist
+    # 5 black keys reversed: La#, Sol#, Fa#, Re#, Do#
+    black_notes = ['La#', 'Sol#', 'Fa#', 'Re#', 'Do#']
     
     if key_type == 'white':
-        note_index = key_index % len(white_notes)
-        octave = key_index // len(white_notes)
-        return f"{white_notes[note_index]}{octave if octave > 0 else ''}"
+        # For 8 white keys (includes upper octave Do)
+        if key_index < len(white_notes):
+            note = white_notes[key_index]
+            # Label the upper octave Do (at index 0)
+            if key_index == 0:
+                return f"{note}'"  # Do' for upper octave
+            return note
+        else:
+            # Handle multiple octaves if needed
+            octave = (key_index // 7) + 1
+            note_index = key_index % 7
+            return f"{white_notes[note_index]}{octave}"
     
     elif key_type == 'black':
-        # Map black key index to white note it follows
-        if key_index < len(black_note_positions):
-            white_note_index = black_note_positions[key_index]
-            return f"{white_notes[white_note_index]}#"
+        # 5 black keys in one octave
+        if key_index < len(black_notes):
+            return black_notes[key_index]
         else:
-            # For multiple octaves, wrap around
-            octave = key_index // len(black_note_positions)
-            local_index = key_index % len(black_note_positions)
-            white_note_index = black_note_positions[local_index]
-            note = white_notes[white_note_index]
-            return f"{note}#{octave if octave > 0 else ''}"
+            # Handle multiple octaves if needed
+            octave = (key_index // len(black_notes)) + 1
+            local_index = key_index % len(black_notes)
+            return f"{black_notes[local_index]}{octave}"
     
     return "Unknown"
 
