@@ -1200,3 +1200,29 @@ def regularize_separators(xs, img_width, expected_white_keys=8):
 
     return sorted(xs)
 
+
+def refine_separators(xs, edge_image, gray_image=None, search_radius=10):
+    refined_xs = []
+    h, w = edge_image.shape[:2]
+    
+    for x in xs:
+        # Define search window
+        start_x = max(0, int(x) - search_radius)
+        end_x = min(w, int(x) + search_radius + 1)
+        
+        best_x = x
+        max_val = -1
+        
+        # Search for vertical line with strongest response
+        for curr_x in range(start_x, end_x):
+            # Sum edges vertically
+            col_sum = np.sum(edge_image[:, curr_x])
+            
+            if col_sum > max_val:
+                max_val = col_sum
+                best_x = curr_x
+                
+        refined_xs.append(best_x)
+        
+    return refined_xs
+

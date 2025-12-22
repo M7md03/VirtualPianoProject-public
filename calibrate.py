@@ -42,7 +42,7 @@ def draw_hough_lines(image, lines, color):
 
 def main():
     # 1. Load image
-    img = cv2.imread(".\\Sample-Images\\Outbound-in-1.png")
+    img = cv2.imread("./Sample-Images/Outbound-in-1.png")
     if img is None:
         raise RuntimeError("Not found")
 
