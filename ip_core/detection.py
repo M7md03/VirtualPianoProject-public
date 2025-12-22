@@ -87,7 +87,7 @@ def morphological_ops(binary_image):
     
     return dilated
 
-def find_contours_ccl(binary_image):
+def find_contours_ccl(binary_image, min_area=100):
     """
     Finds the largest object (the hand) using a Two-Pass Connected Component Labeling.
     Returns the (x, y) coordinate of the LOWEST pixel (the fingertip).
@@ -163,14 +163,54 @@ def find_contours_ccl(binary_image):
     largest_label = max(label_counts, key=lambda k: len(label_counts[k]))
     blob_pixels = np.array(label_counts[largest_label])
     
+    if len(blob_pixels) < min_area:
+        return None
+    
     # --- RESULT: Find Fingertip ---
-    # We assume the "fingertip" is the lowest point (Maximum Row Index)
-    # blob_pixels is a list of [row, col]
+    # We used to take just the lowest pixel, but that is unstable for black keys (shadows/angle).
+    # New Logic: Take the average X of the bottom N pixels.
     
-    # Find the index of the row with the maximum value
-    max_row_idx = np.argmax(blob_pixels[:, 0])
+    # blob_pixels is [row, col]
+    max_r = np.max(blob_pixels[:, 0])
     
-    fingertip_r, fingertip_c = blob_pixels[max_row_idx]
+    # Define bottom region (e.g. bottom 15 pixels)
+    # Scale this if resolution changes significantly, but 15 is good for ~240p-480p relative to finger size
+    bottom_threshold = max_r - 10 
     
+    # Filter for pixels at the bottom
+    bottom_pixels = blob_pixels[blob_pixels[:, 0] >= bottom_threshold]
+    
+    if len(bottom_pixels) > 0:
+        # Average X (col)
+        avg_c = np.mean(bottom_pixels[:, 1])
+        fingertip_c = int(avg_c)
+        fingertip_r = max_r
+    else:
+        # Fallback (shouldn't happen given max_r logic)
+        max_idx = np.argmax(blob_pixels[:, 0])
+        fingertip_r, fingertip_c = blob_pixels[max_idx]
+
     # Return as (x, y) -> (col, row)
     return (fingertip_c, fingertip_r)
+
+def remove_small_blobs(binary_image, min_area=50):
+    """
+    Remove small speckles/noise from the binary mask using Connected Component Labeling.
+    Keeps only components with size >= min_area.
+    """
+    # Reuse the same logic or use OpenCV's optimized function for preprocessing speed
+    # Using OpenCV's connectedComponentsWithStats is much faster for this full-mask operation
+    num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(binary_image, connectivity=8)
+    
+    # stats: [x, y, w, h, area]
+    # We want to keep labels where area >= min_area
+    # Label 0 is background, so we usually ignore it or keep it as 0
+    
+    # Create output mask
+    output = np.zeros_like(binary_image)
+    
+    for i in range(1, num_labels):
+        if stats[i, cv2.CC_STAT_AREA] >= min_area:
+            output[labels == i] = 255
+            
+    return output

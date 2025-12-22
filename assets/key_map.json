@@ -1,0 +1,19 @@
+{
+  "white_keys": [
+    {"index": 0, "name": "C4", "note": "Do", "sound": "C4.wav"},
+    {"index": 1, "name": "D4", "note": "Re", "sound": "D4.wav"},
+    {"index": 2, "name": "E4", "note": "Mi", "sound": "E4.wav"},
+    {"index": 3, "name": "F4", "note": "Fa", "sound": "F4.wav"},
+    {"index": 4, "name": "G4", "note": "Sol", "sound": "G4.wav"},
+    {"index": 5, "name": "A4", "note": "La", "sound": "A4.wav"},
+    {"index": 6, "name": "B4", "note": "Si", "sound": "B4.wav"},
+    {"index": 7, "name": "C5", "note": "Do'", "sound": "C5.wav"}
+  ],
+  "black_keys": [
+    {"index": 0, "name": "C#4", "note": "Do#", "after_white": 0, "sound": "Cs4.wav"},
+    {"index": 1, "name": "D#4", "note": "Re#", "after_white": 1, "sound": "Ds4.wav"},
+    {"index": 2, "name": "F#4", "note": "Fa#", "after_white": 3, "sound": "Fs4.wav"},
+    {"index": 3, "name": "G#4", "note": "Sol#", "after_white": 4, "sound": "Gs4.wav"},
+    {"index": 4, "name": "A#4", "note": "La#", "after_white": 5, "sound": "As4.wav"}
+  ]
+}

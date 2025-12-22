@@ -62,6 +62,19 @@ echo "Device: $VIDEO_DEVICE"
 echo "Max FPS: $MAX_FPS"
 echo ""
 
+# Check if v4l2loopback is loaded but device is missing (improper configuration)
+if lsmod | grep -q v4l2loopback && [ ! -e "$VIDEO_DEVICE" ]; then
+    echo "[*] Unloading improperly configured v4l2loopback module..."
+    if sudo modprobe -r v4l2loopback; then
+        echo "[OK] Module unloaded"
+        sleep 1
+    else
+        echo "[ERROR] Failed to unload v4l2loopback. Is it in use?"
+        echo "Try closing other applications using the camera."
+        exit 1
+    fi
+fi
+
 # Check if v4l2loopback is loaded
 if ! lsmod | grep -q v4l2loopback; then
     echo "[*] Loading v4l2loopback kernel module..."
@@ -78,7 +91,7 @@ fi
 
 # Check for connected Android device
 echo "[*] Checking for Android device..."
-if ! adb devices | grep -q "device$"; then
+if ! adb devices | grep -q "\bdevice\b"; then
     echo "[ERROR] No Android device detected!"
     echo ""
     echo "Make sure:"

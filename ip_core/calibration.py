@@ -358,7 +358,7 @@ def detect_paper_and_piano(gray):
     return order_points(paper_rect), order_points(piano_rect)
 
 
-def flatten_piano(image, corners):
+def flatten_piano(image, corners, return_matrix=False):
     rect = order_points(corners)
     (tl, tr, br, bl) = rect
 
@@ -381,7 +381,11 @@ def flatten_piano(image, corners):
     ], dtype=np.float32)
 
     M = cv2.getPerspectiveTransform(rect, dst)
-    return cv2.warpPerspective(image, M, (maxWidth, maxHeight))
+    warped = cv2.warpPerspective(image, M, (maxWidth, maxHeight))
+    
+    if return_matrix:
+        return warped, M
+    return warped
 
 
 def detect_tilt_angle(gray_img):
@@ -479,7 +483,7 @@ def rotate_image(image, angle, border_color=(255, 255, 255)):
     return rotated
 
 
-def iterative_tilt_correction(image, max_iterations=5, angle_threshold=0.3):
+def iterative_tilt_correction(image, max_iterations=5, angle_threshold=0.3, return_angle=False):
     """
     Iteratively correct tilt until lines are horizontal/vertical.
     
@@ -517,10 +521,14 @@ def iterative_tilt_correction(image, max_iterations=5, angle_threshold=0.3):
     
     print(f"  [TILT] Total rotation applied: {total_angle:.2f}°")
     
+    print(f"  [TILT] Total rotation applied: {total_angle:.2f}°")
+    
+    if return_angle:
+        return corrected, total_angle
     return corrected
 
 
-def crop_to_content(image, border_margin=5):
+def crop_to_content(image, border_margin=5, return_box=False):
     """
     Crop image to remove white/empty borders, keeping only the content.
     """
@@ -546,6 +554,8 @@ def crop_to_content(image, border_margin=5):
     w = min(image.shape[1] - x, w + 2 * border_margin)
     h = min(image.shape[0] - y, h + 2 * border_margin)
     
+    if return_box:
+        return image[y:y+h, x:x+w], (x, y, w, h)
     return image[y:y+h, x:x+w]
 
 
@@ -722,7 +732,7 @@ def find_keyboard_corners(gray_img):
     return order_points(corners)
 
 
-def refine_piano_crop(flat_img):
+def refine_piano_crop(flat_img, return_matrix=False):
     """
     Refine the flattened piano image to crop out decorative elements
     and get just the keyboard area with proper straightening.
@@ -768,6 +778,9 @@ def refine_piano_crop(flat_img):
                 result = cv2.warpPerspective(flat_img, M, (out_w, out_h))
                 
                 print(f"  [CROP] Applied perspective transform: {w}x{h} -> {out_w}x{out_h}")
+                print(f"  [CROP] Applied perspective transform: {w}x{h} -> {out_w}x{out_h}")
+                if return_matrix:
+                    return result, M
                 return result
     
     # Fallback: simple edge-based cropping
@@ -798,6 +811,9 @@ def refine_piano_crop(flat_img):
                     left_x = int(x) - 3
                     break
             for x, length in reversed(v_lines):
+    
+
+
                 if x < 0.95 * w and length > 0.4 * h:
                     right_x = int(x) + 3
                     break
@@ -805,7 +821,17 @@ def refine_piano_crop(flat_img):
     left_x = max(0, left_x)
     right_x = min(w - 1, right_x)
     
-    return flat_img[:, left_x:right_x]
+    cropped = flat_img[:, left_x:right_x]
+    
+    if return_matrix:
+        # Translation matrix for cropping x
+        M = np.array([
+            [1, 0, -left_x],
+            [0, 1, 0],
+            [0, 0, 1]
+        ], dtype=np.float32)
+        return cropped, M
+    return cropped
 
 
 def estimate_horizontal_tilt(gray_img):

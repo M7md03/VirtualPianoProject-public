@@ -1,4 +1,3 @@
-import matplotlib.pyplot as plt
 import cv2
 import numpy as np
 from ip_core.preprocessing import convert_to_grayscale, noise_reduction, scale_down, background_subtraction
