@@ -20,12 +20,8 @@ from ip_core.calibration import (
 )
 
 
-EXPECTED_WHITE_KEYS = 8  # C D E F G A B C (one octave)
+EXPECTED_WHITE_KEYS = 8
 
-
-# -------------------------------------------------
-# Helper: draw quadrilateral
-# -------------------------------------------------
 def draw_detected_quadrilateral(image, corners, color):
     overlay = image.copy()
     pts = order_points(corners)
@@ -44,80 +40,64 @@ def draw_hough_lines(image, lines, color):
     return overlay
 
 
-# -------------------------------------------------
-# Main calibration
-# -------------------------------------------------
 def main():
     # 1. Load image
-    img = cv2.imread("piano_test4.png")
+    img = cv2.imread(".\\Sample-Images\\Outbound-in-1.png")
     if img is None:
-        raise RuntimeError("piano_test.png not found")
+        raise RuntimeError("Not found")
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
-    # 2. Detect paper and piano
     paper_corners, piano_corners = detect_paper_and_piano(gray)
 
     overlay = draw_detected_quadrilateral(img, paper_corners, (0, 165, 255))
     overlay = draw_detected_quadrilateral(overlay, piano_corners, (0, 255, 0))
 
-    # 3. Flatten piano (initial perspective transform)
     flat = flatten_piano(img, piano_corners)
     cv2.imwrite("flat_piano_initial.png", flat)
     print(f"[INFO] Initial flatten: {flat.shape}")
 
-    # 4. Refine crop to get just the keyboard area (like document scanning)
     flat = refine_piano_crop(flat)
     print(f"[INFO] After crop: {flat.shape}")
 
-    # 5. ITERATIVE TILT CORRECTION - keep rotating until lines are straight
     print("[INFO] Starting iterative tilt correction...")
     flat = iterative_tilt_correction(flat, max_iterations=5, angle_threshold=0.5)
     
-    # 6. Crop to remove any white borders added during rotation
     flat = crop_to_content(flat, border_margin=3)
     
     cv2.imwrite("flat_piano.png", flat)
     print(f"[INFO] Final corrected size: {flat.shape}")
 
-    # 7. Sobel edge detection
     flat_gray = cv2.cvtColor(flat, cv2.COLOR_BGR2GRAY)
     edges = edge_detection_sobel(flat_gray)
     cv2.imwrite("edges_sobel.png", edges)
 
-    # 8. Binary threshold
     thresh_level = max(35, int(np.percentile(edges, 85)))
     _, edges_bin = cv2.threshold(edges, thresh_level, 255, cv2.THRESH_BINARY)
     cv2.imwrite("edges_binary.png", edges_bin)
 
-    # 9. Vertical morphology to connect key separator lines
     kernel_close = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 31))
     edges_connected = cv2.morphologyEx(edges_bin, cv2.MORPH_CLOSE, kernel_close, iterations=2)
     kernel_erode = cv2.getStructuringElement(cv2.MORPH_RECT, (1, 3))
     edges_connected = cv2.erode(edges_connected, kernel_erode, iterations=1)
     cv2.imwrite("edges_connected.png", edges_connected)
 
-    # 10. Detect separators - directly detect dark vertical lines
     print("[INFO] Detecting key separators...")
     xs_raw = find_vertical_separators(edges_connected, gray_image=flat_gray, expected_keys=EXPECTED_WHITE_KEYS)
     
     print(f"[INFO] Raw separators: {len(xs_raw)} at {xs_raw}")
 
-    # Regularize to expected number of keys
     xs = regularize_separators(xs_raw, flat.shape[1], expected_white_keys=EXPECTED_WHITE_KEYS)
     
-    # Refine positions to snap to actual edges
     xs = refine_separators(xs, edges_connected, flat_gray)
     
     print(f"[INFO] Final separators: {len(xs)} at {xs}")
 
-    # Visualize separators
     sep_vis = flat.copy()
     for x in xs:
         cv2.line(sep_vis, (x, 0), (x, sep_vis.shape[0]), (0, 255, 0), 2)
     cv2.imwrite("detected_separators.png", sep_vis)
 
-    # 11. Segment keys
     keys = segment_keys_from_separators(
         xs,
         flat.shape,
@@ -131,22 +111,19 @@ def main():
         cv2.rectangle(key_vis, (x, y), (x + w, y + h), (0, 255, 0), 2)
     cv2.imwrite("key_segments.png", key_vis)
 
-    # 12. Detect black keys
     print("[INFO] Detecting black keys...")
     black_keys = detect_black_keys(flat_gray, keys)
     black_keys = refine_black_key_positions(flat_gray, black_keys)
     
     print(f"[OK] Detected {len(black_keys)} black keys")
 
-    # Draw both white and black keys
     full_vis = flat.copy()
     for (x, y, w, h) in keys:
-        cv2.rectangle(full_vis, (x, y), (x + w, y + h), (0, 255, 0), 2)  # Green for white keys
+        cv2.rectangle(full_vis, (x, y), (x + w, y + h), (0, 255, 0), 2) 
     for (x, y, w, h) in black_keys:
-        cv2.rectangle(full_vis, (x, y), (x + w, y + h), (255, 0, 255), 2)  # Magenta for black keys
+        cv2.rectangle(full_vis, (x, y), (x + w, y + h), (255, 0, 255), 2)
     cv2.imwrite("all_keys.png", full_vis)
 
-    # 13. Show results
     cv2.imshow("Detected Paper & Piano", overlay)
     cv2.imshow("Flat Piano", flat)
     cv2.imshow("Detected Separators", sep_vis)
@@ -156,7 +133,6 @@ def main():
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
-    # 14. Save calibration output to 'keys' folder
     import os
     keys_folder = "keys"
     os.makedirs(keys_folder, exist_ok=True)

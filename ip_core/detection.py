@@ -1,21 +1,16 @@
 import cv2
 import numpy as np
 
-import numpy as np 
-
 def threshold_otsu(diff_image):
     """
     Automatically find the cutoff between "Background" and "Finger" using Otsu's method.
-    
-    Input: The "ghost hand" image (pixels range 0-255).
-    Output: A strictly black-and-white image (Binary Mask).
+    Includes a 'safety floor' to ignore shadows.
     """
     # Ensure input is uint8
     if diff_image.dtype != np.uint8:
         diff_image = diff_image.astype(np.uint8)
         
-    # The Logic (From Scratch description implemented via optimized library for 30 FPS):
-    # Calculate histogram, Test thresholds, maximize variance.
+    # Calculate histogram
     hist, bin_edges = np.histogram(diff_image, bins=256, range=(0, 256))
     total_pixels = diff_image.size
 
@@ -25,6 +20,7 @@ def threshold_otsu(diff_image):
     sum_background = 0
     weight_background = 0
 
+    # Iterate through all possible thresholds
     for t in range(256):
         weight_background += hist[t]
         if weight_background == 0:
@@ -44,6 +40,14 @@ def threshold_otsu(diff_image):
             current_max_variance = variance_between
             threshold = t
 
+    # --- SHADOW FIX: Minimum Threshold Floor ---
+    # Shadows are often gray (value ~20-40). Fingers are white (>60).
+    # If Otsu picks a very low number (because the image is mostly black),
+    # we force it up to 45 to ensure we kill the shadows.
+    if threshold < 45:
+        threshold = 45
+    # -------------------------------------------
+
     # Create binary image based on threshold
     binary = np.where(diff_image >= threshold, 255, 0).astype(np.uint8)
     
@@ -51,113 +55,92 @@ def threshold_otsu(diff_image):
 
 def morphological_ops(binary_image):
     """
-    Performs Erosion (remove noise) followed by Dilation (restore shape).
-    Uses NumPy array slicing/shifting for speed instead of slow for-loops.
-    Equivalent to a 3x3 kernel.
+    Performs Aggressive Erosion (2 passes) followed by Dilation (2 passes).
+    Removes thin lines and noise spots.
     """
-    # --- EROSION ---
-    # A pixel stays white ONLY if all its neighbors (Up, Down, Left, Right) are white.
+    binary_bool = (binary_image > 0)
     
-    # Pad image to handle edges
-    padded = np.pad(binary_image, (1, 1), mode='constant', constant_values=0)
+    # Pad once to handle borders
+    padded = np.pad(binary_bool, (2, 2), mode='constant', constant_values=0)
     
-    # Create "views" of neighbors by shifting the array
-    center = padded[1:-1, 1:-1]
-    up     = padded[:-2, 1:-1]
-    down   = padded[2:, 1:-1]
-    left   = padded[1:-1, :-2]
-    right  = padded[1:-1, 2:]
+    # --- PASS 1: EROSION ---
+    # Shift views
+    p1 = padded[1:-1, 1:-1] # Center
     
-    # Mathematical AND: All must be true (white)
-    eroded = center & up & down & left & right
+    # Check neighbors for Pass 1
+    # We use slices to simulate shifting
+    # For a 3x3 kernel, we need to check neighbors
+    # Note: Since we padded by 2, we have room to shift twice
     
-    # --- DILATION ---
-    # A pixel becomes white if ANY of its neighbors are white.
+    # Manual NumPy Erosion (Pass 1)
+    # Checks Center, Up, Down, Left, Right
+    e1 = (padded[2:-2, 2:-2] &   # Center
+          padded[1:-3, 2:-2] &   # Up
+          padded[3:-1, 2:-2] &   # Down
+          padded[2:-2, 1:-3] &   # Left
+          padded[2:-2, 3:-1])    # Right
+          
+    # --- PASS 2: EROSION (Aggressive) ---
+    # We perform erosion again on the result of e1
+    # We need to re-pad e1 or be clever with slicing.
+    # Easiest way "from scratch" without complex slicing math is just to pad again locally
+    # But since we padded by 2 initially, we can shift the views of e1? 
+    # Actually, simpler is just to re-pad the intermediate result.
     
-    padded_er = np.pad(eroded, (1, 1), mode='constant', constant_values=0)
+    e1_padded = np.pad(e1, (1, 1), mode='constant', constant_values=0)
     
-    center_er = padded_er[1:-1, 1:-1]
-    up_er     = padded_er[:-2, 1:-1]
-    down_er   = padded_er[2:, 1:-1]
-    left_er   = padded_er[1:-1, :-2]
-    right_er  = padded_er[1:-1, 2:]
+    e2 = (e1_padded[1:-1, 1:-1] & 
+          e1_padded[:-2, 1:-1] & 
+          e1_padded[2:, 1:-1] & 
+          e1_padded[1:-1, :-2] & 
+          e1_padded[1:-1, 2:])
     
-    # Mathematical OR: Any can be true
-    dilated = center_er | up_er | down_er | left_er | right_er
+    # --- DILATION (Restore Size) ---
+    # We eroded twice, so we dilate twice to get the size back.
     
-    return dilated
+    d1_padded = np.pad(e2, (1, 1), mode='constant', constant_values=0)
+    d1 = (d1_padded[1:-1, 1:-1] | 
+          d1_padded[:-2, 1:-1] | 
+          d1_padded[2:, 1:-1] | 
+          d1_padded[1:-1, :-2] | 
+          d1_padded[1:-1, 2:])
+          
+    d2_padded = np.pad(d1, (1, 1), mode='constant', constant_values=0)
+    d2 = (d2_padded[1:-1, 1:-1] | 
+          d2_padded[:-2, 1:-1] | 
+          d2_padded[2:, 1:-1] | 
+          d2_padded[1:-1, :-2] | 
+          d2_padded[1:-1, 2:])
+
+    return (d2.astype(np.uint8)) * 255
 
 def find_contours_ccl(binary_image, min_area=100):
     """
-    Finds the largest object (the hand) using a Two-Pass Connected Component Labeling.
-    Returns the (x, y) coordinate of the LOWEST pixel (the fingertip).
+    Finds the largest object (the hand) and returns the fingertip coordinates.
+    Includes Border Cleaning to remove warping artifacts.
     """
     h, w = binary_image.shape
-    labels = np.zeros((h, w), dtype=np.int32)
     
-    # Union-Find data structure to manage label equivalences
-    parent = {}
-    def find_root(i):
-        while i in parent and parent[i] != i:
-            parent[i] = parent[parent[i]] # Path compression
-            i = parent[i]
-        return i
-
-    def union(i, j):
-        root_i = find_root(i)
-        root_j = find_root(j)
-        if root_i != root_j:
-            parent[root_i] = root_j
-
-    current_label = 1
+    # --- FIX: Clean the Borders ---
+    # Set the outer 30 pixels to Black (0) to remove edge noise/artifacts
+    margin = 30
+    binary_image[0:margin, :] = 0  # Top
+    binary_image[h-margin:h, :] = 0 # Bottom
+    binary_image[:, 0:margin] = 0  # Left
+    binary_image[:, w-margin:w] = 0 # Right
+    # -------------------------------
     
-    # Get all white pixel coordinates
-    # (Using np.argwhere is faster than looping strictly in Python)
-    points = np.argwhere(binary_image > 0)
+    # 1. Find contours
+    contours, _ = cv2.findContours(binary_image, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     
-    # --- PASS 1: Assign Temporary Labels ---
-    for r, c in points:
-        # Check top and left neighbors
-        # labels is padded effectively by 0s initialization
-        lbl_top = labels[r-1, c] if r > 0 else 0
-        lbl_left = labels[r, c-1] if c > 0 else 0
+    if not contours:
+        return None
         
-        if lbl_top == 0 and lbl_left == 0:
-            # New object
-            labels[r, c] = current_label
-            parent[current_label] = current_label
-            current_label += 1
-        elif lbl_top != 0 and lbl_left == 0:
-            labels[r, c] = lbl_top
-        elif lbl_top == 0 and lbl_left != 0:
-            labels[r, c] = lbl_left
-        elif lbl_top != 0 and lbl_left != 0:
-            # Conflict! Both neighbors have labels.
-            labels[r, c] = min(lbl_top, lbl_left)
-            union(lbl_top, lbl_left)
-
-    # --- PASS 2: Resolve Labels & Find Largest Blob ---
-    # We want to find which final label has the most pixels
-    label_counts = {}
+    # 2. Find largest contour (The Hand)
+    largest_contour = max(contours, key=cv2.contourArea)
     
-    # Map from old label to final root label
-    final_map = {}
-    for i in range(1, current_label):
-        final_map[i] = find_root(i)
-        
-    # We need to scan the labels array (or just the points) to count size
-    # Optimizing: Iterate only over the white points again
-    for r, c in points:
-        old_lbl = labels[r, c]
-        root = final_map[old_lbl]
-        labels[r, c] = root # Update pixel to final label (optional but good for debugging)
-        
-        if root not in label_counts:
-            label_counts[root] = []
-        label_counts[root].append((r, c))
-        
-    # Find the label with the most pixels
-    if not label_counts:
+    # 3. Filter by size (Ignore dust)
+    if cv2.contourArea(largest_contour) < 200:
         return None
         
     largest_label = max(label_counts, key=lambda k: len(label_counts[k]))
