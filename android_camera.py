@@ -52,7 +52,6 @@ class AndroidCamera:
         self.height = height
         self.cap = None
         
-        # Find the device
         if device is None and auto_detect:
             device = self._find_device()
         elif device is None:
@@ -63,11 +62,9 @@ class AndroidCamera:
     
     def _find_device(self) -> str:
         """Auto-detect the v4l2loopback virtual camera device."""
-        # Check common device paths
         for dev in ["/dev/video2", "/dev/video0", "/dev/video1", "/dev/video3"]:
             if os.path.exists(dev):
                 try:
-                    # Try to identify v4l2loopback device
                     result = subprocess.run(
                         ["v4l2-ctl", "-d", dev, "--info"],
                         capture_output=True,
@@ -80,7 +77,6 @@ class AndroidCamera:
                 except (subprocess.TimeoutExpired, FileNotFoundError):
                     pass
         
-        # Fallback to default
         print(f"[AndroidCamera] Using default device: {self.DEFAULT_DEVICE}")
         return self.DEFAULT_DEVICE
     
@@ -97,10 +93,9 @@ class AndroidCamera:
                 "  3. v4l2loopback module is loaded"
             )
         
-        # Set capture properties
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
-        self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # Minimize buffer for low latency
+        self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         
         print(f"[AndroidCamera] Opened {device} at {self.width}x{self.height}")
     
@@ -193,8 +188,6 @@ def live_preview():
                 continue
             
             frame_count += 1
-            
-            # Add frame counter overlay
             cv2.putText(
                 frame, 
                 f"Frame: {frame_count}", 

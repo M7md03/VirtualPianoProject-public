@@ -3,6 +3,9 @@ import numpy as np
 
 
 def order_points(points):
+    """
+    Orders points in a quadrilateral to be in the order: top-left, top-right, bottom-right, bottom-left.
+    """
     pts = np.array(points, dtype=np.float32)
     rect = np.zeros((4, 2), dtype=np.float32)
 
@@ -17,7 +20,9 @@ def order_points(points):
     return rect
 
 def refine_separators(xs, edge_image, gray_image=None, search_radius=6, bottom_ratio=0.45):
-
+    """
+    Refines separators in an image using a column energy-based approach.
+    """
     xs_int = [int(x) for x in xs]
     
     if len(xs_int) <= 2:
@@ -55,6 +60,9 @@ def refine_separators(xs, edge_image, gray_image=None, search_radius=6, bottom_r
     return sorted(refined)
 
 def _approximate_quadrilateral(contour):
+    """
+    Approximates a contour to a quadrilateral using Douglas-Peucker algorithm.
+    """
     perimeter = cv2.arcLength(contour, True)
     best_extra = None
 
@@ -87,6 +95,9 @@ def _approximate_quadrilateral(contour):
 
 
 def _extract_largest_contour(binary_mask):
+    """
+    Extracts the largest contour from a binary mask.
+    """
     contours, _ = cv2.findContours(binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contours:
         raise RuntimeError("No contours found")
@@ -94,6 +105,10 @@ def _extract_largest_contour(binary_mask):
 
 
 def find_paper_bbox(gray):
+    """
+    Finds the bounding box of the paper sheet in the image.
+    Uses adaptive thresholding and contour extraction to find the largest contour.
+    """
     _, binary = cv2.threshold(gray, 200, 255, cv2.THRESH_BINARY)
     kernel = np.ones((13, 13), np.uint8)
     binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
@@ -103,6 +118,10 @@ def find_paper_bbox(gray):
 
 
 def find_paper_corners(gray):
+    """
+    Finds the four corners of the paper sheet in the image.
+    Uses adaptive thresholding and contour approximation to find distinct quadrilaterals.
+    """
     _, binary = cv2.threshold(gray, 200, 255, cv2.THRESH_BINARY)
     kernel = np.ones((13, 13), np.uint8)
     binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, kernel)
@@ -112,6 +131,10 @@ def find_paper_corners(gray):
 
 
 def find_piano_bbox_inside_paper(gray_paper):
+    """
+    Finds the bounding box of the piano sheet inside the paper sheet.
+    Uses percentile-based thresholding and contour extraction to find the piano region.
+    """
     T = np.percentile(gray_paper, 35)
     mask = gray_paper < T
     ys, xs = np.where(mask)
@@ -135,97 +158,64 @@ def _find_piano_corners_warped(warped_gray):
     """
     h, w = warped_gray.shape[:2]
     
-    # Method 1: Find keyboard by detecting dark regions (black keys)
-    # Black keys are the darkest parts of the keyboard
     blur = cv2.GaussianBlur(warped_gray, (5, 5), 0)
-    
-    # Use a low threshold to find dark regions (black keys and borders)
     dark_thresh = np.percentile(blur, 25)
     dark_mask = blur < dark_thresh
     
-    # Find vertical strips of darkness (black keys are vertical)
-    # Apply morphological operations to connect black keys
     kernel_v = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 15))
     dark_mask_uint8 = (dark_mask * 255).astype(np.uint8)
     dark_connected = cv2.morphologyEx(dark_mask_uint8, cv2.MORPH_CLOSE, kernel_v)
     
-    # Find bounding box of dark regions
     ys, xs = np.where(dark_connected > 0)
     
-    if len(xs) > 100:  # Enough dark pixels found
-        # Get the extent of dark regions
+    if len(xs) > 100:
         x_min, x_max = xs.min(), xs.max()
         y_min, y_max = ys.min(), ys.max()
         
-        # The keyboard should span most of the width where black keys exist
-        # Add some padding and ensure we capture the full keyboard width
-        
-        # Find the vertical extent more precisely by looking for consistent dark columns
         col_sums = np.sum(dark_connected, axis=0)
         threshold = np.percentile(col_sums[col_sums > 0], 30) if np.any(col_sums > 0) else 0
         
         dark_cols = np.where(col_sums > threshold)[0]
         if len(dark_cols) > 10:
-            # Find leftmost and rightmost significant dark columns
             left_x = dark_cols[0]
             right_x = dark_cols[-1]
             
-            # The keyboard likely extends a bit beyond the black keys
-            # Find the actual right edge by looking for the keyboard border
-            key_width_estimate = (right_x - left_x) / 5  # Rough estimate of one key width
-            
-            # For left side, add a small margin
+            key_width_estimate = (right_x - left_x) / 5
             left_x = max(0, int(left_x - key_width_estimate * 0.5))
             
-            # For right side, find the actual vertical border using edge detection
-            # Look for a strong vertical edge to the right of the last black key
             edges = cv2.Canny(blur, 50, 150)
-            
             search_start = right_x
             search_end = min(w - 1, right_x + int(key_width_estimate * 1.5))
             
-            # Sum up vertical edge strength in each column
-            # The keyboard border should show as a strong vertical edge
-            best_right = search_end  # Default to search end
+            best_right = search_end
             max_edge_strength = 0
             
             for scan_x in range(search_start, search_end):
-                # Count edge pixels in this column (in the vertical key region)
                 col_edges = edges[y_min:y_max, scan_x]
                 edge_strength = np.sum(col_edges)
                 
-                # The keyboard border is a strong vertical line - find it
                 if edge_strength > max_edge_strength:
                     max_edge_strength = edge_strength
                     best_right = scan_x
             
-            # Use the detected border, but don't go past it
             right_x = best_right
         else:
             left_x, right_x = x_min, x_max
         
-        # For vertical extent, find where dark regions consistently appear
         row_sums = np.sum(dark_connected, axis=1)
         dark_rows = np.where(row_sums > np.max(row_sums) * 0.1)[0]
         if len(dark_rows) > 5:
             top_y = dark_rows[0]
-            bottom_y = dark_rows[-1]
-            
-            # Add small margin for the white key bases
-            bottom_y = min(h - 1, bottom_y + 10)
+            bottom_y = min(h - 1, dark_rows[-1] + 10)
         else:
             top_y, bottom_y = y_min, y_max
         
-        # Ensure valid rectangle
         if right_x > left_x + 50 and bottom_y > top_y + 30:
             return order_points(np.array([
-                [left_x, top_y],
-                [right_x, top_y],
-                [right_x, bottom_y],
-                [left_x, bottom_y]
+                [left_x, top_y], [right_x, top_y],
+                [right_x, bottom_y], [left_x, bottom_y]
             ], dtype=np.float32))
     
-    # Method 2: Edge detection fallback
     edges = cv2.Canny(blur, 50, 150)
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
     edges = cv2.dilate(edges, kernel, iterations=1)
@@ -233,7 +223,6 @@ def _find_piano_corners_warped(warped_gray):
     contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     
     if contours:
-        # Find rectangular contours that could be the piano border
         best_rect = None
         best_score = 0
         
@@ -255,7 +244,6 @@ def _find_piano_corners_warped(warped_gray):
         if best_rect is not None:
             return order_points(best_rect.astype(np.float32))
     
-    # Method 3: Use Hough lines to find the piano border
     lines = cv2.HoughLinesP(edges, 1, np.pi/180, threshold=100, 
                             minLineLength=int(0.2 * min(h, w)), maxLineGap=20)
     
@@ -294,7 +282,6 @@ def _find_piano_corners_warped(warped_gray):
                 [left_x, bottom_y]
             ], dtype=np.float32))
     
-    # Final fallback: use dark region bounding box or full image
     x, y, bw, bh = find_piano_bbox_inside_paper(warped_gray)
     return order_points(np.array([
         [x, y],
@@ -311,6 +298,9 @@ def find_piano_corners(gray_piano):
 
 
 def detect_paper_and_piano(gray):
+    """
+    Detects the paper and piano regions in the image.
+    """
     if len(gray.shape) == 3:
         gray = cv2.cvtColor(gray, cv2.COLOR_BGR2GRAY)
 
@@ -357,6 +347,9 @@ def detect_paper_and_piano(gray):
 
 
 def flatten_piano(image, corners, return_matrix=False):
+    """
+    Flattens the piano region in the image.
+    """
     rect = order_points(corners)
     (tl, tr, br, bl) = rect
 
@@ -387,6 +380,9 @@ def flatten_piano(image, corners, return_matrix=False):
 
 
 def detect_tilt_angle(gray_img):
+    """
+    Detects the tilt angle of the image.
+    """
     h, w = gray_img.shape[:2]
     
     blur = cv2.GaussianBlur(gray_img, (5, 5), 0)
@@ -438,6 +434,9 @@ def detect_tilt_angle(gray_img):
 
 
 def rotate_image(image, angle, border_color=(255, 255, 255)):
+    """
+    Rotates the image by the given angle.
+    """
     h, w = image.shape[:2]
     center = (w / 2, h / 2)
     
@@ -533,7 +532,9 @@ def crop_to_content(image, border_margin=5, return_box=False):
 
 
 def find_keyboard_corners(gray_img):
-
+    """
+    Finds the corners of the keyboard in the image.
+    """
     h, w = gray_img.shape[:2]
     
     blur = cv2.GaussianBlur(gray_img, (5, 5), 0)
@@ -723,24 +724,19 @@ def refine_piano_crop(flat_img, return_matrix=False):
                 src_aspect = src_w_avg / src_h_avg if src_h_avg > 0 else 0
                 dst_aspect = out_w / out_h if out_h > 0 else 0
                 
-                # If aspect ratio changes too drastically (e.g. > 50%), reject it
                 ratio_diff = abs(src_aspect - dst_aspect) / max(src_aspect, 0.001)
                 
-                # 2. Check for "Bowtie" (crossed lines)
-                # Ensure Top-Left is to the left of Top-Right, etc.
                 is_sane = (tl[0] < tr[0]) and (bl[0] < br[0]) and (tl[1] < bl[1]) and (tr[1] < br[1])
                 
-                if is_sane and ratio_diff < 1.0: # Allow some stretch, but not crazy
-                    # Apply perspective transform
+                if is_sane and ratio_diff < 1.0:
                     print(f"  [CROP] Applied perspective transform: {w}x{h} -> {out_w}x{out_h}")
                     if return_matrix:
                         return result, M
                     return result
                 else:
-                    print(f"  [CROP] Rejecting twisted/invalid crop. Ratio change: {ratio_diff:.2f}, Sane: {is_sane}")
-                    # Fallback to edge cropping below
+                    print(f"  [CROP] Invalid crop geometry. Ratio diff: {ratio_diff:.2f}")
     
-    print("  [CROP] Using fallback edge-based cropping")
+    print("  [CROP] Fallback: Using edge-based cropping")
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
     edges = cv2.Canny(blur, 30, 100)
     
@@ -779,7 +775,6 @@ def refine_piano_crop(flat_img, return_matrix=False):
     cropped = flat_img[:, left_x:right_x]
     
     if return_matrix:
-        # Translation matrix for cropping x
         M = np.array([
             [1, 0, -left_x],
             [0, 1, 0],
@@ -790,6 +785,9 @@ def refine_piano_crop(flat_img, return_matrix=False):
 
 
 def estimate_horizontal_tilt(gray_img):
+    """
+    Estimates the horizontal tilt of the image.
+    """
     edges = cv2.Canny(gray_img, 50, 150)
     lines = cv2.HoughLines(edges, 1, np.pi / 180, 200)
     if lines is None:
@@ -807,6 +805,9 @@ def estimate_horizontal_tilt(gray_img):
     return np.degrees(np.mean(angles))
 
 def edge_detection_sobel(gray_image, blur_size=5, alpha=0.6):
+    """
+    Detects edges in the image using Sobel operator.
+    """
     if gray_image.ndim == 3:
         gray = cv2.cvtColor(gray_image, cv2.COLOR_BGR2GRAY)
     else:
@@ -839,6 +840,9 @@ def find_hough_lines(
     max_lines=28,
     bottom_ratio=0.4,
 ):
+    """
+    Finds Hough lines in the edge image.
+    """
     if edge_image.ndim != 2:
         raise ValueError("edge_image must be 2-D")
 
@@ -913,6 +917,9 @@ def find_hough_lines(
 
 
 def find_vertical_separators(edge_image, gray_image=None, expected_keys=8):
+    """
+    Finds vertical separators in the edge image.
+    """
     h, w = edge_image.shape[:2]
     
     if gray_image is None:
@@ -956,6 +963,9 @@ def find_vertical_separators(edge_image, gray_image=None, expected_keys=8):
 
 
 def segment_keys_from_lines(lines, img_shape, expected_white_keys=7, min_width=18):
+    """
+    Segments keys from lines in the image.
+    """
     if not lines:
         return []
 
@@ -964,6 +974,9 @@ def segment_keys_from_lines(lines, img_shape, expected_white_keys=7, min_width=1
 
 
 def segment_keys_from_separators(xs, img_shape, expected_white_keys=7, min_width=18):
+    """
+    Segments keys from separators in the image.
+    """
     h, w = img_shape[:2]
 
     if len(xs) < 2:
@@ -1016,6 +1029,9 @@ def segment_keys_from_separators(xs, img_shape, expected_white_keys=7, min_width
     return keys
 
 def detect_black_keys(gray_image, white_keys, black_key_pattern=None):
+    """
+    Detects black keys in the image.
+    """
     if len(white_keys) < 2:
         return []
     
@@ -1081,6 +1097,9 @@ def detect_black_keys(gray_image, white_keys, black_key_pattern=None):
 
 
 def refine_black_key_positions(gray_image, black_keys, search_radius=15):
+    """
+    Refines black key positions in the image.
+    """
     if not black_keys:
         return black_keys
     
@@ -1138,6 +1157,9 @@ def refine_black_key_positions(gray_image, black_keys, search_radius=15):
 
 
 def regularize_separators(xs, img_width, expected_white_keys=8):
+    """
+    Regularizes separators in the image.
+    """
     xs = sorted(set(int(max(0, min(img_width - 1, x))) for x in xs))
 
     if not xs:
@@ -1156,27 +1178,19 @@ def regularize_separators(xs, img_width, expected_white_keys=8):
                     compact.append(x)
             xs = compact
 
-    # Calculate expected key width from detected separators
     if len(xs) >= 2:
         estimated_key_width = (xs[-1] - xs[0]) / max(1, len(xs) - 1)
     else:
         estimated_key_width = img_width // expected_white_keys
 
-    # Add edge separators if needed, but use actual edge positions
-    # Left edge: should be at 0 or within a small margin
     if xs[0] > estimated_key_width * 0.5:
-        # Look for an edge near the start - use 0 as default
         xs.insert(0, 0)
     elif xs[0] > 10:
-        # Small margin - snap to 0
         xs[0] = 0
     
-    # Right edge: should be at img_width - 1 or within a small margin
     if img_width - 1 - xs[-1] > estimated_key_width * 0.5:
-        # Look for an edge near the end - use img_width - 1 as default
         xs.append(img_width - 1)
     elif img_width - 1 - xs[-1] > 10:
-        # Small margin - snap to end
         xs[-1] = img_width - 1
 
     target = expected_white_keys + 1
@@ -1202,20 +1216,20 @@ def regularize_separators(xs, img_width, expected_white_keys=8):
 
 
 def refine_separators(xs, edge_image, gray_image=None, search_radius=10):
+    """
+    Refines separators in the image.
+    """
     refined_xs = []
     h, w = edge_image.shape[:2]
     
     for x in xs:
-        # Define search window
         start_x = max(0, int(x) - search_radius)
         end_x = min(w, int(x) + search_radius + 1)
         
         best_x = x
         max_val = -1
         
-        # Search for vertical line with strongest response
         for curr_x in range(start_x, end_x):
-            # Sum edges vertically
             col_sum = np.sum(edge_image[:, curr_x])
             
             if col_sum > max_val:

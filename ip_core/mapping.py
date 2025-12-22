@@ -80,13 +80,11 @@ def map_to_key(fingertip_coords, white_key_regions, black_key_regions=None):
     
     fx, fy = fingertip_coords
     
-    # Check black keys first (they're on top/in front)
     if black_key_regions is not None:
         for i, black_key in enumerate(black_key_regions):
             if point_in_rect((fx, fy), black_key):
                 return i, 'black'
     
-    # Check white keys
     if white_key_regions is not None:
         for i, white_key in enumerate(white_key_regions):
             if point_in_rect((fx, fy), white_key):
@@ -110,32 +108,24 @@ def get_note_name(key_index, key_type, start_note='C'):
     Returns:
         str: Note name like 'Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si', 'Do', etc.
     """
-    # 8 white keys reversed: Do'(upper), Si, La, Sol, Fa, Mi, Re, Do(lower)
     white_notes = ['Do', 'Si', 'La', 'Sol', 'Fa', 'Mi', 'Re', 'Do']
-    
-    # 5 black keys reversed: La#, Sol#, Fa#, Re#, Do#
     black_notes = ['La#', 'Sol#', 'Fa#', 'Re#', 'Do#']
     
     if key_type == 'white':
-        # For 8 white keys (includes upper octave Do)
         if key_index < len(white_notes):
             note = white_notes[key_index]
-            # Label the upper octave Do (at index 0)
             if key_index == 0:
-                return f"{note}'"  # Do' for upper octave
+                return f"{note}'"
             return note
         else:
-            # Handle multiple octaves if needed
             octave = (key_index // 7) + 1
             note_index = key_index % 7
             return f"{white_notes[note_index]}{octave}"
     
     elif key_type == 'black':
-        # 5 black keys in one octave
         if key_index < len(black_notes):
             return black_notes[key_index]
         else:
-            # Handle multiple octaves if needed
             octave = (key_index // len(black_notes)) + 1
             local_index = key_index % len(black_notes)
             return f"{black_notes[local_index]}{octave}"
@@ -158,13 +148,11 @@ def visualize_key_regions(image, white_key_regions, black_key_regions=None,
     Returns:
         np.ndarray: Image with drawn key regions
     """
-    # Convert to color if grayscale
     if len(image.shape) == 2:
         vis_image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
     else:
         vis_image = image.copy()
     
-    # Draw white keys
     if white_key_regions is not None:
         for i, region in enumerate(white_key_regions):
             x, y, w, h = region
@@ -172,12 +160,10 @@ def visualize_key_regions(image, white_key_regions, black_key_regions=None,
             thickness = 3 if (i == detected_key and detected_type == 'white') else 2
             cv2.rectangle(vis_image, (x, y), (x + w, y + h), color, thickness)
             
-            # Label the key
             label = f"W{i}"
             cv2.putText(vis_image, label, (x + 5, y + 20), 
                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
     
-    # Draw black keys
     if black_key_regions is not None:
         for i, region in enumerate(black_key_regions):
             x, y, w, h = region
@@ -185,7 +171,6 @@ def visualize_key_regions(image, white_key_regions, black_key_regions=None,
             thickness = 3 if (i == detected_key and detected_type == 'black') else 2
             cv2.rectangle(vis_image, (x, y), (x + w, y + h), color, thickness)
             
-            # Label the key
             label = f"B{i}"
             cv2.putText(vis_image, label, (x + 5, y + 15), 
                        cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1)
@@ -207,29 +192,21 @@ def map_fingertip_to_note(fingertip_coords, key_regions_path='keys/key_regions.n
         tuple: (key_index, key_type, note_name)
                Returns (None, None, None) if no key found
     """
-    # Load key regions
     white_keys, black_keys = load_key_regions(key_regions_path, black_key_regions_path)
     
     if white_keys is None:
         return None, None, None
     
-    # Map to key
     key_index, key_type = map_to_key(fingertip_coords, white_keys, black_keys)
     
     if key_index is None:
         return None, None, None
     
-    # Get note name
     note_name = get_note_name(key_index, key_type)
     
     return key_index, key_type, note_name
 
 
-# =============================================================================
-# AUDIO PLAYBACK FUNCTIONS
-# =============================================================================
-
-# Initialize pygame mixer once
 _mixer_initialized = False
 
 def init_audio():
@@ -257,7 +234,6 @@ def get_note_frequency(note_name, octave=4):
     Returns:
         float: Frequency in Hz
     """
-    # Map note names to semitones from C
     note_map = {
         'C': 0, 'Do': 0,
         'C#': 1, 'Do#': 1, 'Db': 1, 'Reb': 1,
@@ -273,10 +249,8 @@ def get_note_frequency(note_name, octave=4):
         'B': 11, 'Si': 11,
     }
     
-    # Extract base note (remove octave number if present)
     base_note = ''.join(c for c in note_name if not c.isdigit()).strip()
     
-    # Try to extract octave from note name
     octave_str = ''.join(c for c in note_name if c.isdigit())
     if octave_str:
         octave = int(octave_str)
@@ -285,8 +259,6 @@ def get_note_frequency(note_name, octave=4):
         print(f"[WARNING] Unknown note: {note_name}, using C4")
         base_note = 'C'
     
-    # Calculate frequency using equal temperament
-    # A4 = 440 Hz is the reference
     semitones_from_a4 = note_map[base_note] - 9 + (octave - 4) * 12
     frequency = 440.0 * (2 ** (semitones_from_a4 / 12.0))
     
@@ -308,50 +280,40 @@ def generate_piano_tone(frequency, duration=0.5, sample_rate=22050, volume=0.3):
     """
     t = np.linspace(0, duration, int(sample_rate * duration), False)
     
-    # Piano tone has multiple harmonics with decreasing amplitudes
-    # Fundamental + harmonics create a richer sound
     wave = np.zeros_like(t)
     
-    # Add harmonics (overtones)
     harmonics = [
-        (1.0, 1.0),    # Fundamental
-        (2.0, 0.5),    # 2nd harmonic
-        (3.0, 0.25),   # 3rd harmonic
-        (4.0, 0.15),   # 4th harmonic
-        (5.0, 0.1),    # 5th harmonic
-        (6.0, 0.05),   # 6th harmonic
+        (1.0, 1.0),    
+        (2.0, 0.5),    
+        (3.0, 0.25),   
+        (4.0, 0.15),   
+        (5.0, 0.1),    
+        (6.0, 0.05),   
     ]
     
     for harmonic_num, amplitude in harmonics:
         wave += amplitude * np.sin(2 * np.pi * frequency * harmonic_num * t)
     
-    # Normalize
     wave = wave / np.max(np.abs(wave))
     
-    # Apply envelope (ADSR - simplified)
-    # Attack: 0.01s, Decay: 0.1s, Sustain: until 80% of duration, Release: rest
     attack_samples = int(0.01 * sample_rate)
     decay_samples = int(0.1 * sample_rate)
     release_start = int(0.8 * len(wave))
     
     envelope = np.ones_like(wave)
     
-    # Attack
     if attack_samples > 0:
         envelope[:attack_samples] = np.linspace(0, 1, attack_samples)
     
-    # Decay
     if decay_samples > 0:
         envelope[attack_samples:attack_samples + decay_samples] = np.linspace(1, 0.7, decay_samples)
     
-    # Release
     release_samples = len(wave) - release_start
     if release_samples > 0:
         envelope[release_start:] = np.linspace(0.7, 0, release_samples)
     
     wave = wave * envelope * volume
     
-    # Convert to 16-bit stereo
     wave = np.int16(wave * 32767)
     stereo_wave = np.repeat(wave.reshape(-1, 1), 2, axis=1)
     
@@ -378,16 +340,9 @@ def play_note(note_name, duration=0.5, volume=0.3, blocking=False):
         return False
     
     try:
-        # Get frequency for the note
         frequency = get_note_frequency(note_name)
-        
-        # Generate the tone
         audio_data = generate_piano_tone(frequency, duration, volume=volume)
-        
-        # Create sound object
         sound = pygame.sndarray.make_sound(audio_data)
-        
-        # Play sound
         sound.play()
         
         if blocking:
@@ -418,7 +373,6 @@ def play_note_from_file(note_name, audio_folder='audio'):
     if not init_audio():
         return False
     
-    # Map note names to file names (solfège lowercase)
     note_to_file = {
         'C': 'do', 'Do': 'do',
         'C#': 'do-sharp', 'Do#': 'do-sharp',
@@ -433,14 +387,9 @@ def play_note_from_file(note_name, audio_folder='audio'):
         'A#': 'la sharp', 'La#': 'la sharp',
         'B': 'si', 'Si': 'si',
     }
-    
-    # Clean note name (remove octave numbers)
     clean_note = ''.join(c for c in note_name if not c.isdigit()).strip()
-    
-    # Get the file name
     file_name = note_to_file.get(clean_note, clean_note.lower())
     
-    # Try different file extensions
     extensions = ['.wav', '.mp3', '.ogg']
     audio_path = None
     
@@ -477,10 +426,8 @@ def play_note_smart(note_name, duration=0.5, volume=0.3, audio_folder='audio'):
     Returns:
         bool: True if sound played successfully
     """
-    # Try to play from file first
     if play_note_from_file(note_name, audio_folder):
         return True
     
-    # Fall back to synthesized audio
     print(f"[INFO] Using synthesized audio for {note_name}")
     return play_note(note_name, duration, volume)

@@ -32,15 +32,12 @@ def noise_reduction(frame, size=5):
     height, width = frame.shape
     pad = size // 2
     
-    # Pad the image to handle borders
     padded_frame = np.pad(frame, pad, mode='edge')
     
-    # Create sliding windows view (more efficient)
     shape = (height, width, size, size)
     strides = padded_frame.strides + padded_frame.strides
     windows = as_strided(padded_frame, shape=shape, strides=strides)
     
-    # Apply median across the window dimensions
     denoised_frame = np.median(windows, axis=(2, 3)).astype(np.uint8)
     
     return denoised_frame
@@ -64,23 +61,14 @@ def scale_down(frame, scale_factor=2):
     else:
         scale_y, scale_x = scale_factor
     
-    # Downsample by taking every nth pixel
     scaled_frame = frame[::int(scale_y), ::int(scale_x)]
     
     return scaled_frame
 
 def background_subtraction(current_frame, background_frame, threshold=10):
-    # ... docstring ...
-
-    # 1. Blur inputs slightly to remove "Ghost Lines" from misalignment
-    # This ignores differences smaller than 5 pixels
     current_blur = cv2.GaussianBlur(current_frame, (5, 5), 0)
     bg_blur = cv2.GaussianBlur(background_frame, (5, 5), 0)
-
-    # 2. Calculate absolute difference (Use the blurred versions!)
     diff = np.abs(current_blur.astype(np.int16) - bg_blur.astype(np.int16)).astype(np.uint8)
-    
-    # 3. Apply thresholding
     diff[diff < threshold] = 0
     
     return diff

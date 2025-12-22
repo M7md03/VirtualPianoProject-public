@@ -8,9 +8,7 @@ from ip_core.mapping import (load_key_regions, map_to_key, get_note_name,
                               visualize_key_regions, play_note_smart, init_audio)
 
 def main():
-    # -------------------------------------------------------------
-    # 1. LOAD CALIBRATION DATA
-    # -------------------------------------------------------------
+    # Load calibration data
     calib_path = os.path.join("keys", "piano_calibration.npz")
     
     if not os.path.exists(calib_path):
@@ -22,11 +20,8 @@ def main():
     
     print("[INFO] Calibration data loaded successfully.")
 
-    # -------------------------------------------------------------
-    # 2. LOAD IMAGES
-    # -------------------------------------------------------------
-    # Load raw images (Color is fine initially)
-    # NOTE: Ensure these paths are correct for your system
+    # Load input images
+    # Ensure paths are correct for your environment
     img_pressed = cv2.imread(r'./Sample-Images/Pressed/Do-pressed.png')
     img_empty = cv2.imread(r'./Sample-Images/Outbound-in-1.png')
 
@@ -34,15 +29,11 @@ def main():
         print("ERROR: Could not load images. Check paths.")
         return
 
-    # -------------------------------------------------------------
-    # 3. WARP IMAGES (Align Perspective)
-    # -------------------------------------------------------------
+    # Align perspective using calibration data
     flat_pressed = flatten_piano(img_pressed, piano_corners)
     flat_empty = flatten_piano(img_empty, piano_corners)
     
-    # -------------------------------------------------------------
-    # 4. PREPROCESSING (Member 2)
-    # -------------------------------------------------------------
+    # Preprocessing pipeline
     gray_pressed = convert_to_grayscale(flat_pressed)
     gray_empty = convert_to_grayscale(flat_empty)
     
@@ -52,25 +43,15 @@ def main():
     # Calculate Difference
     diff_image = background_subtraction(clean_empty, clean_pressed)
     
-    # --- IMPROVEMENT: Blur Difference Image ---
-    # This blends pixel noise and hides thin misalignment lines
+    # Blur difference to suppress alignment noise
     diff_image = cv2.GaussianBlur(diff_image, (9, 9), 0)
     
-    # -------------------------------------------------------------
-    # 5. DETECTION (Member 3)
-    # -------------------------------------------------------------
-    # A. Thresholding (Now with Shadow Protection)
+    # Detection pipeline
     binary_image = threshold_otsu(diff_image)
-    
-    # B. Morphological Operations (Now with Double Erosion)
     clean_binary_image = morphological_ops(binary_image)
-    
-    # C. Find Contours (Now with Border Masking)
     fingers = find_contours_ccl(clean_binary_image)
     
-    # -------------------------------------------------------------
-    # 6. MAPPING (Member 4)
-    # -------------------------------------------------------------
+    # Map fingertip to piano key
     # Load key regions from calibration
     white_keys, black_keys = load_key_regions()
     
@@ -94,9 +75,7 @@ def main():
         else:
             print("[MAPPING] Fingertip detected but not on any key")
     
-    # -------------------------------------------------------------
-    # 7. VISUALIZATION
-    # -------------------------------------------------------------
+    # Visualization
     
     # Create a visual result on the FLAT image with key regions
     result_view = visualize_key_regions(flat_pressed, white_keys, black_keys, 
