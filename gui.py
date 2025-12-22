@@ -16,10 +16,14 @@ class VirtualPianoGUI(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Virtual Piano Project")
-        self.state('zoomed') 
+        # Cross-platform maximization
+        if sys.platform.startswith('win'):
+            self.state('zoomed')
+        else:
+            self.attributes('-zoomed', True) if sys.platform.startswith('linux') else self.attributes('-fullscreen', True)
         self.configure(bg="#f5ecd7")
         self.resizable(False, False)
-        
+
         self.color_paper = "#f5ecd7"
         self.color_wood = "#7f5539"
         self.color_btn = "#b08968"
@@ -111,7 +115,9 @@ class VirtualPianoGUI(tk.Tk):
 
         threading.Thread(target=task, daemon=True).start()
 
-    def start_camera(self): self.run_script_threaded('android_camera.py', "Camera")
+    def start_camera(self):
+        # Start the full game application (piano_player.py)
+        self.run_script_threaded('piano_player.py', "Virtual Piano Game")
     def calibrate(self): self.run_script_threaded('calibrate.py', "Calibration")
     def test_on_images(self): self.run_script_threaded('main.py', "Testing")
 
