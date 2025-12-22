@@ -22,7 +22,6 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-# Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from android_camera import AndroidCamera
@@ -33,17 +32,9 @@ from ip_core.calibration import (
 )
 
 
-# ============================================================================
-# Configuration
-# ============================================================================
-
 OUTPUT_DIR = Path("captured_images")
 DEVICE = "/dev/video2"
 
-
-# ============================================================================
-# Calibration
-# ============================================================================
 
 def compute_rotation_matrix(w, h, angle):
     """Helper to compute 3x3 rotation matrix"""
@@ -112,20 +103,14 @@ def load_calibration(filepath="keys/piano_calibration.npz"):
     return None, None
 
 
-# ============================================================================
-# Main
-# ============================================================================
-
 def main():
     print("=" * 50)
     print("  Piano Image Capture Tool")
     print("=" * 50)
     
-    # Create output directory
     OUTPUT_DIR.mkdir(exist_ok=True)
     print(f"[INFO] Images will be saved to: {OUTPUT_DIR}/")
     
-    # Load calibration
     print("[INFO] Loading calibration...")
     M, target_size = load_calibration()
     
@@ -134,21 +119,19 @@ def main():
     else:
         print(f"[INFO] Calibration loaded. Target size: {target_size}")
     
-    # Open camera
     try:
         cam = AndroidCamera(device=DEVICE)
     except RuntimeError as e:
         print(f"[ERROR] Could not open camera: {e}")
         return
     
-    # Create subdirectories for organized output
     raw_dir = OUTPUT_DIR / "raw"
     flat_dir = OUTPUT_DIR / "flattened"
     raw_dir.mkdir(exist_ok=True)
     flat_dir.mkdir(exist_ok=True)
     
     image_count = 0
-    background_frame = None  # Store background for pairing
+    background_frame = None
     
     print("\nControls:")
     print("  SPACE - Save current frame (both raw + flattened)")
@@ -163,7 +146,6 @@ def main():
             print("[WARN] No frame")
             continue
         
-        # Apply calibration if available
         warped = None
         if M is not None and target_size is not None:
             maxW, maxH = target_size
@@ -171,7 +153,6 @@ def main():
                 warped = cv2.warpPerspective(frame, M, (maxW, maxH))
                 display = warped.copy()
                 
-                # Add overlay text
                 status = f"Saved: {image_count}"
                 if background_frame is not None:
                     status += " (BG ready)"
@@ -194,15 +175,12 @@ def main():
             break
             
         elif key == ord(' ') or key == 32:
-            # Save BOTH raw and flattened images
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             
-            # Always save raw (for MediaPipe)
             raw_file = raw_dir / f"pressed_{timestamp}.png"
             cv2.imwrite(str(raw_file), frame)
             print(f"[SAVED RAW] {raw_file}")
             
-            # Save flattened if calibration available
             if warped is not None:
                 flat_file = flat_dir / f"pressed_{timestamp}.png"
                 cv2.imwrite(str(flat_file), warped)
@@ -211,15 +189,12 @@ def main():
             image_count += 1
                 
         elif key == ord('b'):
-            # Save as background/reference (BOTH versions)
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             
-            # Save raw background
             raw_bg = raw_dir / f"background_{timestamp}.png"
             cv2.imwrite(str(raw_bg), frame)
             print(f"[SAVED RAW BG] {raw_bg}")
             
-            # Save flattened background
             if warped is not None:
                 flat_bg = flat_dir / f"background_{timestamp}.png"
                 cv2.imwrite(str(flat_bg), warped)
@@ -229,7 +204,6 @@ def main():
             print("[INFO] Background captured! Now capture 'pressed' frames.")
                 
         elif key == ord('c'):
-            # Recalibrate
             new_M, new_size = perform_calibration(frame)
             if new_M is not None:
                 M = new_M
