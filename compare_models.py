@@ -91,14 +91,26 @@ FILENAME_TO_NOTE = {
 # Custom IP Detection
 # ============================================================================
 
-def detect_fingertip_custom(pressed_img, reference_img):
+def detect_fingertip_custom(pressed_img, reference_img, key_area_ratio=0.8):
     """
     Detect fingertip using the custom image processing pipeline.
+    Matches piano_player.py logic including downscaling for performance.
+    
+    Only detects fingertips within the piano keys area (bottom portion of image).
+    
+    Args:
+        pressed_img: Image with finger pressing
+        reference_img: Background reference image
+        key_area_ratio: Fraction of image height that contains keys (from bottom)
+                       Default 0.8 = bottom 80% of image is the key area
     
     Returns:
         tuple: (x, y, detected, elapsed_time) or (None, None, False, elapsed_time)
     """
     start_time = time.perf_counter()
+    
+    # Match piano_player.py scaling
+    DETECTION_SCALE = 0.25
     
     try:
         # Preprocessing
@@ -108,25 +120,49 @@ def detect_fingertip_custom(pressed_img, reference_img):
         clean_pressed = noise_reduction(gray_pressed, size=5)
         clean_reference = noise_reduction(gray_reference, size=5)
         
-        # Background subtraction
-        diff = background_subtraction(clean_pressed, clean_reference)
+        # Downscale for detection (matches piano_player.py)
+        small_pressed = cv2.resize(clean_pressed, None, fx=DETECTION_SCALE, fy=DETECTION_SCALE, 
+                                   interpolation=cv2.INTER_NEAREST)
+        small_reference = cv2.resize(clean_reference, None, fx=DETECTION_SCALE, fy=DETECTION_SCALE,
+                                     interpolation=cv2.INTER_NEAREST)
         
-        # Blur to reduce noise
-        diff = cv2.GaussianBlur(diff, (9, 9), 0)
+        # Background subtraction on small images
+        diff = background_subtraction(small_pressed, small_reference)
+        
+        # Apply ROI mask - only keep the piano keys area (bottom portion)
+        h_small, w_small = diff.shape
+        key_start_y = int(h_small * (1 - key_area_ratio))  # Top of key area
+        
+        # Create mask: zeros above keys, ones in key area
+        roi_mask = np.zeros_like(diff)
+        roi_mask[key_start_y:, :] = 255
+        
+        # Apply mask to difference image
+        diff_masked = cv2.bitwise_and(diff, roi_mask)
         
         # Detection
-        binary = threshold_otsu(diff)
+        binary = threshold_otsu(diff_masked)
         clean_binary = morphological_ops(binary)
         clean_binary = remove_small_blobs(clean_binary, min_area=100)
         
-        # Find fingertip
+        # Find fingertip (on small image)
         fingertip = find_contours_ccl(clean_binary, min_area=100)
         
         elapsed_time = time.perf_counter() - start_time
         
         if fingertip:
-            fx, fy, width = fingertip
-            return (fx, fy, True, elapsed_time)
+            fx_small, fy_small, width = fingertip
+            # Upscale coordinates back to original size
+            fx = int(fx_small / DETECTION_SCALE)
+            fy = int(fy_small / DETECTION_SCALE)
+            
+            # Final check: ensure detected point is in key area
+            orig_h = pressed_img.shape[0]
+            if fy >= orig_h * (1 - key_area_ratio):
+                return (fx, fy, True, elapsed_time)
+            else:
+                # Detection was above key area - likely noise
+                return (None, None, False, elapsed_time)
         else:
             return (None, None, False, elapsed_time)
             
