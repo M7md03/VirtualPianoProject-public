@@ -268,9 +268,7 @@ def _find_piano_corners_warped(warped_gray):
             angle = abs(np.arctan2(y2 - y1, x2 - x1) * 180 / np.pi)
             
             if angle < 20 or angle > 160:
-            if angle < 20 or angle > 160:
                 h_lines.append((min(y1, y2), min(x1, x2), max(x1, x2)))
-            elif 70 < angle < 110:
             elif 70 < angle < 110:
                 v_lines.append((min(x1, x2), min(y1, y2), max(y1, y2)))
         
