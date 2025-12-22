@@ -118,6 +118,7 @@ def get_note_name(key_index, key_type, start_note='C'):
                 return f"{note}'"
             return note
         else:
+            # Handle multiple octaves if needed
             octave = (key_index // 7) + 1
             note_index = key_index % 7
             return f"{white_notes[note_index]}{octave}"
@@ -126,6 +127,7 @@ def get_note_name(key_index, key_type, start_note='C'):
         if key_index < len(black_notes):
             return black_notes[key_index]
         else:
+            # Handle multiple octaves if needed
             octave = (key_index // len(black_notes)) + 1
             local_index = key_index % len(black_notes)
             return f"{black_notes[local_index]}{octave}"
@@ -356,13 +358,14 @@ def play_note(note_name, duration=0.5, volume=0.3, blocking=False):
         return False
 
 
-def play_note_from_file(note_name, audio_folder='audio'):
+def play_note_from_file(note_name, audio_folder='audio', custom_filename=None):
     """
     Play a note from a pre-recorded audio file.
     
     Args:
         note_name: Note name (will look for audio_folder/note_name.wav)
         audio_folder: Folder containing audio files
+        custom_filename: Optional specific filename to play (e.g. "C4.wav")
         
     Returns:
         bool: True if sound played successfully
@@ -387,17 +390,33 @@ def play_note_from_file(note_name, audio_folder='audio'):
         'A#': 'la sharp', 'La#': 'la sharp',
         'B': 'si', 'Si': 'si',
     }
+    
+    # Clean note name (remove octave digits if not using custom filename)
     clean_note = ''.join(c for c in note_name if not c.isdigit()).strip()
     file_name = note_to_file.get(clean_note, clean_note.lower())
     
     extensions = ['.wav', '.mp3', '.ogg']
     audio_path = None
     
-    for ext in extensions:
-        path = os.path.join(audio_folder, f"{file_name}{ext}")
-        if os.path.exists(path):
-            audio_path = path
-            break
+    # Priority 1: Custom filename if provided
+    if custom_filename:
+        # Check if it's an absolute path or relative to audio folder
+        candidate_paths = [
+            custom_filename,
+            os.path.join(audio_folder, custom_filename)
+        ]
+        for path in candidate_paths:
+            if os.path.exists(path):
+                audio_path = path
+                break
+    
+    # Priority 2: Mapped file name
+    if audio_path is None:
+        for ext in extensions:
+            path = os.path.join(audio_folder, f"{file_name}{ext}")
+            if os.path.exists(path):
+                audio_path = path
+                break
     
     if audio_path is None:
         print(f"[WARNING] Audio file not found for note: {note_name} (tried: {file_name})")
@@ -413,7 +432,7 @@ def play_note_from_file(note_name, audio_folder='audio'):
         return False
 
 
-def play_note_smart(note_name, duration=0.5, volume=0.3, audio_folder='audio'):
+def play_note_smart(note_name, duration=0.5, volume=0.3, audio_folder='audio', custom_filename=None):
     """
     Play a note - tries file-based audio first, falls back to synthesized.
     
@@ -422,11 +441,12 @@ def play_note_smart(note_name, duration=0.5, volume=0.3, audio_folder='audio'):
         duration: Duration in seconds (for synthesized fallback)
         volume: Volume (0.0 to 1.0)
         audio_folder: Folder containing audio files
+        custom_filename: Optional specific filename
         
     Returns:
         bool: True if sound played successfully
     """
-    if play_note_from_file(note_name, audio_folder):
+    if play_note_from_file(note_name, audio_folder, custom_filename):
         return True
     
     print(f"[INFO] Using synthesized audio for {note_name}")

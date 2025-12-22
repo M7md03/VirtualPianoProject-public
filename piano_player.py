@@ -11,6 +11,7 @@ from ip_core.preprocessing import convert_to_grayscale, scale_down, noise_reduct
 from ip_core.detection import threshold_otsu, morphological_ops, find_contours_ccl, remove_small_blobs
 from ip_core.sound_generator import SoundGenerator
 from ip_core.key_mapper import KeyMapper
+from ip_core.mapping import play_note_smart
 
 # Calibration Imports
 from ip_core.calibration import (
@@ -263,15 +264,19 @@ def main():
                     cv2.putText(vis_frame, f"Width: {tip_width}", (fx + 15, fy), 
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
                     
-                    note = mapper.get_note_at(fx, fy)
-                    if note:
+                    key_data = mapper.get_key_data(fx, fy)
+                    if key_data:
+                        note = key_data['note_name']
+                        custom_sound = key_data.get('sound_file')
+                        
                         print(f"[DEBUG] Note: {note}, Width: {tip_width}") # Debug print
                         cv2.putText(vis_frame, f"NOTE: {note}", (10, 50), 
                                     cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 255), 2)
                         
                         # Only play if note changed (state tracking)
                         if note != last_note:
-                            sound.play(note)
+                            # Use smart playback (File > Synth)
+                            play_note_smart(note, custom_filename=custom_sound)
                             last_note = note
                         
                         # Highlight the key
