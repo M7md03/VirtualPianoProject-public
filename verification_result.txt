@@ -1,2 +1,0 @@
-[RESULT] Detected Fingertip at (727, 109) -> Note: Do5
-[FAIL] Expected 'Do4', got 'Do5'.
