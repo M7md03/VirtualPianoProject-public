@@ -27,8 +27,8 @@ def main():
     # -------------------------------------------------------------
     # Load raw images (Color is fine initially)
     # NOTE: Ensure these paths are correct for your system
-    img_pressed = cv2.imread(r'.\Sample-Images\Pressed\Do-pressed.png')
-    img_empty = cv2.imread(r'.\Sample-Images\Outbound-in-1.png')
+    img_pressed = cv2.imread(r'./Sample-Images/Pressed/Do-pressed.png')
+    img_empty = cv2.imread(r'./Sample-Images/Outbound-in-1.png')
 
     if img_pressed is None or img_empty is None:
         print("ERROR: Could not load images. Check paths.")
@@ -103,7 +103,7 @@ def main():
                                        key_index, key_type)
     
     if fingers:
-        fx, fy = fingers
+        fx, fy, _ = fingers
         print(f"[RESULT] Fingertip found at (Flat Coords): {fx}, {fy}")
         
         # Draw circle on the tip

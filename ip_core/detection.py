@@ -44,8 +44,8 @@ def threshold_otsu(diff_image):
     # Shadows are often gray (value ~20-40). Fingers are white (>60).
     # If Otsu picks a very low number (because the image is mostly black),
     # we force it up to 45 to ensure we kill the shadows.
-    if threshold < 45:
-        threshold = 45
+    if threshold < 50:
+        threshold = 50
     # -------------------------------------------
 
     # Create binary image based on threshold
@@ -122,8 +122,8 @@ def find_contours_ccl(binary_image, min_area=100):
     h, w = binary_image.shape
     
     # --- FIX: Clean the Borders ---
-    # Set the outer 30 pixels to Black (0) to remove edge noise/artifacts
-    margin = 30
+    # Set the outer 5 pixels to Black (0) to remove edge noise/artifacts
+    margin = 5
     binary_image[0:margin, :] = 0  # Top
     binary_image[h-margin:h, :] = 0 # Bottom
     binary_image[:, 0:margin] = 0  # Left
@@ -140,49 +140,43 @@ def find_contours_ccl(binary_image, min_area=100):
     largest_contour = max(contours, key=cv2.contourArea)
     
     # 3. Filter by size (Ignore dust)
-    if cv2.contourArea(largest_contour) < 200:
+    if cv2.contourArea(largest_contour) < min_area:
         return None
-        
-    largest_label = max(label_counts, key=lambda k: len(label_counts[k]))
-    blob_pixels = np.array(label_counts[largest_label])
     
-    if len(blob_pixels) < min_area:
-        return None
+    # Extract points from contour: Shape (N, 1, 2) -> (N, 2) where columns are (x, y)
+    pts = largest_contour.reshape(-1, 2)
     
     # --- RESULT: Find Fingertip ---
-    # We used to take just the lowest pixel, but that is unstable for black keys (shadows/angle).
     # New Logic: Take the average X of the bottom N pixels.
     
-    # blob_pixels is [row, col]
-    max_r = np.max(blob_pixels[:, 0])
+    # pts is [x, y]
+    max_y = np.max(pts[:, 1])
     
     # Define bottom region (e.g. bottom 15 pixels)
-    # Scale this if resolution changes significantly, but 15 is good for ~240p-480p relative to finger size
-    bottom_threshold = max_r - 10 
+    bottom_threshold = max_y - 10 
     
-    # Filter for pixels at the bottom
-    bottom_pixels = blob_pixels[blob_pixels[:, 0] >= bottom_threshold]
+    # Filter for pixels at the bottom (y >= threshold)
+    bottom_pixels = pts[pts[:, 1] >= bottom_threshold]
     
     if len(bottom_pixels) > 0:
-        # Average X (col)
-        avg_c = np.mean(bottom_pixels[:, 1])
-        fingertip_c = int(avg_c)
-        fingertip_r = max_r
+        # Average X 
+        avg_x = np.mean(bottom_pixels[:, 0])
+        fingertip_x = int(avg_x)
+        fingertip_y = max_y
         
         # Calculate Proximity Metric: Width of the bottom section
-        # A wider tip often implies a diffuse shadow (hovering), 
-        # while a narrower tip implies hard contact (pressing).
-        min_x = np.min(bottom_pixels[:, 1])
-        max_x = np.max(bottom_pixels[:, 1])
+        min_x = np.min(bottom_pixels[:, 0])
+        max_x = np.max(bottom_pixels[:, 0])
         tip_width = max_x - min_x
     else:
-        # Fallback (shouldn't happen given max_r logic)
-        max_idx = np.argmax(blob_pixels[:, 0])
-        fingertip_r, fingertip_c = blob_pixels[max_idx]
+        # Fallback to single lowest point
+        # argmax of y
+        max_idx = np.argmax(pts[:, 1])
+        fingertip_x, fingertip_y = pts[max_idx]
         tip_width = 0
 
     # Return as (x, y, width)
-    return (fingertip_c, fingertip_r, int(tip_width))
+    return (fingertip_x, fingertip_y, int(tip_width))
 
 def remove_small_blobs(binary_image, min_area=50):
     """

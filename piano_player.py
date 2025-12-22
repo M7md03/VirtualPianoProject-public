@@ -250,11 +250,11 @@ def main():
                 # Scale min_area: 50 * (0.25^2) approx 4-5 pixels at low res? 
                 # Actually, let's keep it robust. If 60 is good at 1440p...
                 # Let's say we want to filter speckles relative to hand
-                clean_binary = remove_small_blobs(clean_binary, min_area=20)
+                clean_binary = remove_small_blobs(clean_binary, min_area=100)
                 
                 # Find Fingertip with area filter
-                # Scale min_area accordingly: 300 * (0.25^2) approx 20
-                fingertip = find_contours_ccl(clean_binary, min_area=20)
+                # Scale min_area accordingly
+                fingertip = find_contours_ccl(clean_binary, min_area=100)
                 
                 if fingertip:
                     fx_small, fy_small, tip_width_small = fingertip

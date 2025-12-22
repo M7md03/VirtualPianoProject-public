@@ -703,6 +703,9 @@ def refine_piano_crop(flat_img, return_matrix=False):
             height_left = np.linalg.norm(bl - tl)
             height_right = np.linalg.norm(br - tr)
             
+            src_w_avg = (width_top + width_bottom) / 2.0
+            src_h_avg = (height_left + height_right) / 2.0
+            
             out_w = int(max(width_top, width_bottom))
             out_h = int(max(height_left, height_right))
             
@@ -715,7 +718,7 @@ def refine_piano_crop(flat_img, return_matrix=False):
                 ], dtype=np.float32)
                 
                 M = cv2.getPerspectiveTransform(corners, dst)
-                result = cv2.warpPerspective(flat_img, M, (out_w, out_h)).)
+                result = cv2.warpPerspective(flat_img, M, (out_w, out_h))
                 
                 src_aspect = src_w_avg / src_h_avg if src_h_avg > 0 else 0
                 dst_aspect = out_w / out_h if out_h > 0 else 0
@@ -729,9 +732,6 @@ def refine_piano_crop(flat_img, return_matrix=False):
                 
                 if is_sane and ratio_diff < 1.0: # Allow some stretch, but not crazy
                     # Apply perspective transform
-                    M = cv2.getPerspectiveTransform(corners, dst)
-                    result = cv2.warpPerspective(flat_img, M, (out_w, out_h))
-                    
                     print(f"  [CROP] Applied perspective transform: {w}x{h} -> {out_w}x{out_h}")
                     if return_matrix:
                         return result, M
