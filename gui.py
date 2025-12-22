@@ -16,8 +16,8 @@ class VirtualPianoGUI(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Virtual Piano Project")
-        self.geometry("850x800")
-        self.configure(bg="#f5ecd7") 
+        self.state('zoomed')  # Maximize window to fill the screen
+        self.configure(bg="#f5ecd7")
         self.resizable(False, False)
         
         # Colors
