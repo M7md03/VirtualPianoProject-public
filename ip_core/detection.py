@@ -168,13 +168,21 @@ def find_contours_ccl(binary_image, min_area=100):
         avg_c = np.mean(bottom_pixels[:, 1])
         fingertip_c = int(avg_c)
         fingertip_r = max_r
+        
+        # Calculate Proximity Metric: Width of the bottom section
+        # A wider tip often implies a diffuse shadow (hovering), 
+        # while a narrower tip implies hard contact (pressing).
+        min_x = np.min(bottom_pixels[:, 1])
+        max_x = np.max(bottom_pixels[:, 1])
+        tip_width = max_x - min_x
     else:
         # Fallback (shouldn't happen given max_r logic)
         max_idx = np.argmax(blob_pixels[:, 0])
         fingertip_r, fingertip_c = blob_pixels[max_idx]
+        tip_width = 0
 
-    # Return as (x, y) -> (col, row)
-    return (fingertip_c, fingertip_r)
+    # Return as (x, y, width)
+    return (fingertip_c, fingertip_r, int(tip_width))
 
 def remove_small_blobs(binary_image, min_area=50):
     """

@@ -176,6 +176,7 @@ def main():
             continue
 
         vis_frame = frame.copy()
+        final_display = vis_frame  # Default to simple frame (overwritten in PLAY mode if needed)
 
         if current_mode == MODE_CALIBRATE:
             # Show raw feed with instructions
@@ -256,19 +257,24 @@ def main():
                 fingertip = find_contours_ccl(clean_binary, min_area=20)
                 
                 if fingertip:
-                    fx_small, fy_small = fingertip
-                    # Upscale coordinates
+                    fx_small, fy_small, tip_width_small = fingertip
+                    # Upscale coordinates and width
                     fx = int(fx_small / DETECTION_SCALE)
                     fy = int(fy_small / DETECTION_SCALE)
+                    tip_width = int(tip_width_small / DETECTION_SCALE)
                     
                     # Draw Line from top to fingertip (Visual aid)
                     cv2.line(vis_frame, (fx, 0), (fx, fy), (0, 0, 255), 2)
                     # Draw Fingertip
                     cv2.circle(vis_frame, (fx, fy), 10, (0, 0, 255), -1)
                     
+                    # Visualize Proximity Metric
+                    cv2.putText(vis_frame, f"Width: {tip_width}", (fx + 15, fy), 
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1)
+                    
                     note = mapper.get_note_at(fx, fy)
                     if note:
-                        print(f"[DEBUG] Note Detected: {note}") # Debug print
+                        print(f"[DEBUG] Note: {note}, Width: {tip_width}") # Debug print
                         cv2.putText(vis_frame, f"NOTE: {note}", (10, 50), 
                                     cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 255), 2)
                         
@@ -327,8 +333,6 @@ def main():
                 # Ensure heights match (they should if logic is correct above)
                 final_display = np.hstack((vis_frame, mask_display_bgr))
 
-            cv2.imshow("Virtual Piano", final_display)
-
             if key == ord('q'):
                 break
             elif key == ord('b'):
@@ -338,6 +342,18 @@ def main():
             elif key == ord('c'):
                 current_mode = MODE_CALIBRATE
                 print("[INFO] Switched to Calibration Mode.")
+
+        # Show Output
+        cv2.imshow("Virtual Piano", final_display)
+        
+        # Handle Quit for Calibrate mode (it breaks loop earlier, but play mode breaks here)
+        # Actually play mode 'break' is inside the if/elif above. 
+        # But we need to make sure we don't double show or miss anything.
+        # The 'break' in play mode breaks the loop.
+        
+        # Check if window was closed
+        if cv2.getWindowProperty("Virtual Piano", cv2.WND_PROP_VISIBLE) < 1:
+            break
 
     sound.quit()
     cam.release()

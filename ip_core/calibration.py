@@ -715,13 +715,30 @@ def refine_piano_crop(flat_img, return_matrix=False):
                 ], dtype=np.float32)
                 
                 M = cv2.getPerspectiveTransform(corners, dst)
-                result = cv2.warpPerspective(flat_img, M, (out_w, out_h))
+                result = cv2.warpPerspective(flat_img, M, (out_w, out_h)).)
                 
-                print(f"  [CROP] Applied perspective transform: {w}x{h} -> {out_w}x{out_h}")
-                print(f"  [CROP] Applied perspective transform: {w}x{h} -> {out_w}x{out_h}")
-                if return_matrix:
-                    return result, M
-                return result
+                src_aspect = src_w_avg / src_h_avg if src_h_avg > 0 else 0
+                dst_aspect = out_w / out_h if out_h > 0 else 0
+                
+                # If aspect ratio changes too drastically (e.g. > 50%), reject it
+                ratio_diff = abs(src_aspect - dst_aspect) / max(src_aspect, 0.001)
+                
+                # 2. Check for "Bowtie" (crossed lines)
+                # Ensure Top-Left is to the left of Top-Right, etc.
+                is_sane = (tl[0] < tr[0]) and (bl[0] < br[0]) and (tl[1] < bl[1]) and (tr[1] < br[1])
+                
+                if is_sane and ratio_diff < 1.0: # Allow some stretch, but not crazy
+                    # Apply perspective transform
+                    M = cv2.getPerspectiveTransform(corners, dst)
+                    result = cv2.warpPerspective(flat_img, M, (out_w, out_h))
+                    
+                    print(f"  [CROP] Applied perspective transform: {w}x{h} -> {out_w}x{out_h}")
+                    if return_matrix:
+                        return result, M
+                    return result
+                else:
+                    print(f"  [CROP] Rejecting twisted/invalid crop. Ratio change: {ratio_diff:.2f}, Sane: {is_sane}")
+                    # Fallback to edge cropping below
     
     print("  [CROP] Using fallback edge-based cropping")
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
